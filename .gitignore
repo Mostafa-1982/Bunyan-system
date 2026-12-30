@@ -1,0 +1,15 @@
+node_modules/
+build/
+dist/
+coverage/
+.git/
+tests/
+backups/
+.DS_Store
+*.log
+.env*
+!.env.example
+.aistudio/
+workspace/
+*.tar.gz
+*.zip

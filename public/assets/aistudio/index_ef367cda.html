@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (function() {
+        // 1. Intercept WebSocket for Vite HMR in preview environment where HMR is disabled
+        var OrigWebSocket = window.WebSocket;
+        if (typeof OrigWebSocket === 'function') {
+          function MockHmrSocket(url, protocols) {
+            this.url = String(url);
+            this.protocols = protocols;
+            this.readyState = 1; // WebSocket.OPEN
+            this.bufferedAmount = 0;
+            this.extensions = '';
+            this.protocol = Array.isArray(protocols) ? protocols[0] : (protocols || 'vite-hmr');
+            this.binaryType = 'blob';
+            this._listeners = {};
+
+            var self = this;
+            setTimeout(function() {
+              if (typeof self.onopen === 'function') {
+                try { self.onopen({ type: 'open', target: self }); } catch (_) {}
+              }
+              var openHandlers = self._listeners['open'] || [];
+              for (var i = 0; i < openHandlers.length; i++) {
+                try { openHandlers[i]({ type: 'open', target: self }); } catch (_) {}
+              }
+            }, 0);
+          }
+
+          MockHmrSocket.prototype.addEventListener = function(type, handler) {
+            this._listeners[type] = this._listeners[type] || [];
+            this._listeners[type].push(handler);
+            if (type === 'open') {
+              var self = this;
+              setTimeout(function() {
+                try { handler({ type: 'open', target: self }); } catch (_) {}
+              }, 0);
+            }
+          };
+
+          MockHmrSocket.prototype.removeEventListener = function(type, handler) {
+            if (this._listeners[type]) {
+              this._listeners[type] = this._listeners[type].filter(function(h) { return h !== handler; });
+            }
+          };
+
+          MockHmrSocket.prototype.dispatchEvent = function() { return true; };
+          MockHmrSocket.prototype.send = function() {};
+          MockHmrSocket.prototype.close = function() {
+            this.readyState = 3;
+            if (typeof this.onclose === 'function') {
+              try { this.onclose({ type: 'close', wasClean: true, code: 1000, reason: '' }); } catch (_) {}
+            }
+          };
+
+          MockHmrSocket.CONNECTING = 0;
+          MockHmrSocket.OPEN = 1;
+          MockHmrSocket.CLOSING = 2;
+          MockHmrSocket.CLOSED = 3;
+
+          window.WebSocket = function(url, protocols) {
+            var urlStr = String(url || '');
+            var isHmr = (Array.isArray(protocols) ? protocols.indexOf('vite-hmr') !== -1 : protocols === 'vite-hmr') ||
+                        urlStr.indexOf('vite') !== -1 ||
+                        urlStr.indexOf('token=') !== -1;
+            if (isHmr) {
+              return new MockHmrSocket(url, protocols);
+            }
+            return new OrigWebSocket(url, protocols);
+          };
+
+          window.WebSocket.prototype = OrigWebSocket.prototype;
+          window.WebSocket.CONNECTING = 0;
+          window.WebSocket.OPEN = 1;
+          window.WebSocket.CLOSING = 2;
+          window.WebSocket.CLOSED = 3;
+        }
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>مستكشف قطع الأراضي - الشارقة</title>
+    <meta name="description" content="مستكشف مواقع قطع أراضي إمارة الشارقة ومناطقها بدقة جغرافية وتصدير وطباعة البيانات" />
+    <meta property="og:title" content="مستكشف قطع الأراضي - الشارقة" />
+    <meta property="og:description" content="مستكشف مواقع قطع أراضي إمارة الشارقة ومناطقها بدقة جغرافية وتصدير وطباعة البيانات" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#040914" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="قطع الأراضي" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  </head>
+  <body class="bg-[#F8FAFC] dark:bg-[#040914] text-[#0F172A] dark:text-[#F8FAFC] antialiased font-sans">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

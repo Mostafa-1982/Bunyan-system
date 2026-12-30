@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Strict owner gate requiring verified email identity (Google OAuth sets email_verified=true)
+    function isUserOwner(userId) {
+      return isEmailVerified() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isValidCoordinateRange(lat, lng) {
+      return (lat is number || lat is float || lat is int) &&
+             (lng is number || lng is float || lng is int) &&
+             lat >= 22.0 && lat <= 26.5 &&
+             lng >= 51.0 && lng <= 57.0 &&
+             !(lat == 0 && lng == 0);
+    }
+
+    function isValidPlot(data) {
+      return data.keys().hasAll([
+        'id', 'plotNumber', 'municipality', 'community', 'lat', 'lng',
+        'classification', 'source', 'userId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'plotNumber', 'municipality', 'community', 'lat', 'lng',
+        'easting', 'northing', 'coordinateSystem', 'epsg',
+        'source', 'classification', 'sourceKey', 'sourceDocument',
+        'provenanceDescription', 'verificationStatus', 'verifiedAt', 'verifiedBy',
+        'notes', 'boundaryVerificationStatus',
+        'offsetApplied', 'ownerName', 'landAreaSqFt', 'landAreaSqM', 'deedNumber',
+        'contractorNotes', 'userId', 'createdAt', 'updatedAt', 'synced'
+      ]) &&
+      data.id is string && isValidId(data.id) &&
+      data.plotNumber is string && data.plotNumber.size() > 0 && data.plotNumber.size() <= 64 &&
+      data.municipality is string && data.municipality.size() > 0 && data.municipality.size() <= 100 &&
+      data.community is string && data.community.size() > 0 && data.community.size() <= 100 &&
+      isValidCoordinateRange(data.lat, data.lng) &&
+      data.source is string && data.source.size() > 0 && data.source.size() <= 100 &&
+      data.classification is string && data.classification in ['cadastral_plot', 'community_centroid'] &&
+      data.userId is string && data.userId == request.auth.uid &&
+      data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 50 &&
+      data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 50 &&
+      (!('easting' in data) || ((data.easting is number || data.easting is float || data.easting is int) && data.easting >= 100000 && data.easting <= 900000)) &&
+      (!('northing' in data) || ((data.northing is number || data.northing is float || data.northing is int) && data.northing >= 2000000 && data.northing <= 3500000)) &&
+      (!('coordinateSystem' in data) || (data.coordinateSystem is string && data.coordinateSystem == 'WGS84')) &&
+      (!('epsg' in data) || ((data.epsg is int || data.epsg is number) && data.epsg == 4326)) &&
+      (!('sourceKey' in data) || data.sourceKey == null || (data.sourceKey is string && data.sourceKey.size() <= 100)) &&
+      (!('sourceDocument' in data) || data.sourceDocument == null || (data.sourceDocument is string && data.sourceDocument.size() <= 200)) &&
+      (!('provenanceDescription' in data) || (data.provenanceDescription is string && data.provenanceDescription.size() <= 250)) &&
+      (!('verificationStatus' in data) || (data.verificationStatus is string && data.verificationStatus.size() <= 250)) &&
+      (!('verifiedAt' in data) || data.verifiedAt == null || (data.verifiedAt is string && data.verifiedAt.size() <= 50)) &&
+      (!('verifiedBy' in data) || data.verifiedBy == null || (data.verifiedBy is string && data.verifiedBy.size() <= 120)) &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+      (!('boundaryVerificationStatus' in data) || (data.boundaryVerificationStatus is string && data.boundaryVerificationStatus in ['verified', 'incomplete', 'municipality_mismatch', 'outside_bounds'])) &&
+      (!('offsetApplied' in data) || data.offsetApplied is bool) &&
+      (!('synced' in data) || data.synced is bool) &&
+      (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 120)) &&
+      (!('landAreaSqFt' in data) || (data.landAreaSqFt is string && data.landAreaSqFt.size() <= 50)) &&
+      (!('landAreaSqM' in data) || (data.landAreaSqM is string && data.landAreaSqM.size() <= 50)) &&
+      (!('deedNumber' in data) || (data.deedNumber is string && data.deedNumber.size() <= 60)) &&
+      (!('contractorNotes' in data) || (data.contractorNotes is string && data.contractorNotes.size() <= 1000));
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'language', 'theme', 'officeName', 'defaultMapApp', 'userId', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'language', 'theme', 'officeName', 'defaultMapApp', 'hasDismissedPWA', 'userId', 'updatedAt'
+      ]) &&
+      data.language in ['ar', 'en'] &&
+      data.theme in ['light', 'dark'] &&
+      data.officeName is string && data.officeName.size() <= 150 &&
+      data.defaultMapApp in ['apple', 'google'] &&
+      data.userId is string && data.userId == request.auth.uid &&
+      data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 50 &&
+      (!('hasDismissedPWA' in data) || data.hasDismissedPWA is bool);
+    }
+
+    function isValidMunicipalityRefId(refId) {
+      return refId in [
+        'mun_al_madam', 'mun_mleiha', 'mun_al_dhaid', 'mun_al_bataeh',
+        'mun_al_hamriyah', 'mun_sharjah_city', 'mun_kalba', 'mun_khorfakkan', 'mun_dibba_al_hisn'
+      ];
+    }
+
+    function isValidMunicipalityRef(data) {
+      return data.keys().hasAll([
+        'id', 'canonicalMunicipality', 'latitude', 'longitude', 'sourceStatus', 'userId', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'canonicalMunicipality', 'nameAr', 'nameEn', 'latitude', 'longitude',
+        'easting', 'northing', 'coordinateSystem', 'epsg', 'sourceUrl', 'sourceStatus',
+        'isUserModified', 'userId', 'updatedAt', 'synced'
+      ]) &&
+      data.id is string && isValidMunicipalityRefId(data.id) &&
+      data.canonicalMunicipality is string && data.canonicalMunicipality.size() > 0 && data.canonicalMunicipality.size() <= 100 &&
+      isValidCoordinateRange(data.latitude, data.longitude) &&
+      data.sourceStatus is string && data.sourceStatus == 'google_maps_link_matched' &&
+      data.userId is string && data.userId == request.auth.uid &&
+      data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 50 &&
+      (!('nameAr' in data) || (data.nameAr is string && data.nameAr.size() <= 120)) &&
+      (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 120)) &&
+      (!('easting' in data) || ((data.easting is number || data.easting is float || data.easting is int) && data.easting >= 100000 && data.easting <= 900000)) &&
+      (!('northing' in data) || ((data.northing is number || data.northing is float || data.northing is int) && data.northing >= 2000000 && data.northing <= 3500000)) &&
+      (!('coordinateSystem' in data) || (data.coordinateSystem is string && data.coordinateSystem == 'WGS84')) &&
+      (!('epsg' in data) || ((data.epsg is int || data.epsg is number) && data.epsg == 4326)) &&
+      (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 200)) &&
+      (!('isUserModified' in data) || data.isUserModified is bool) &&
+      (!('synced' in data) || data.synced is bool);
+    }
+
+    function isValidCoordinateChangeLog(data) {
+      return data.keys().hasAll([
+        'id', 'recordId', 'recordType', 'previousLat', 'previousLng', 'newLat', 'newLng',
+        'editedAt', 'editSource', 'reason', 'reviewStatus', 'actionType', 'classification', 'userId'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'recordId', 'recordType', 'recordLabel', 'municipality', 'community', 'plotNumber',
+        'previousLat', 'previousLng', 'newLat', 'newLng',
+        'previousEasting', 'previousNorthing', 'newEasting', 'newNorthing',
+        'coordinateSystem', 'epsg', 'editedAt', 'editSource',
+        'editedByUid', 'editedByEmail', 'editedByLabel', 'reason', 'reviewStatus',
+        'actionType', 'revertedFromLogId', 'classification', 'userId', 'synced'
+      ]) &&
+      data.id is string && isValidId(data.id) &&
+      data.recordId is string && data.recordId.size() > 0 && data.recordId.size() <= 128 &&
+      data.recordType is string && data.recordType in ['plot', 'municipality_reference'] &&
+      isValidCoordinateRange(data.previousLat, data.previousLng) &&
+      isValidCoordinateRange(data.newLat, data.newLng) &&
+      data.editedAt is string && data.editedAt.size() > 0 && data.editedAt.size() <= 50 &&
+      data.editSource is string && data.editSource.size() > 0 && data.editSource.size() <= 120 &&
+      data.reason is string && data.reason.size() > 0 && data.reason.size() <= 500 &&
+      data.reviewStatus is string && data.reviewStatus in ['pending_review', 'reviewed', 'approved', 'reverted'] &&
+      data.actionType is string && data.actionType in ['edit', 'revert'] &&
+      data.classification is string && data.classification in ['cadastral_plot', 'community_centroid', 'municipality_building_reference'] &&
+      data.userId is string && data.userId == request.auth.uid &&
+      (!('recordLabel' in data) || (data.recordLabel is string && data.recordLabel.size() <= 160)) &&
+      (!('municipality' in data) || (data.municipality is string && data.municipality.size() <= 100)) &&
+      (!('community' in data) || (data.community is string && data.community.size() <= 100)) &&
+      (!('plotNumber' in data) || (data.plotNumber is string && data.plotNumber.size() <= 64)) &&
+      (!('previousEasting' in data) || data.previousEasting is number || data.previousEasting is float || data.previousEasting is int) &&
+      (!('previousNorthing' in data) || data.previousNorthing is number || data.previousNorthing is float || data.previousNorthing is int) &&
+      (!('newEasting' in data) || data.newEasting is number || data.newEasting is float || data.newEasting is int) &&
+      (!('newNorthing' in data) || data.newNorthing is number || data.newNorthing is float || data.newNorthing is int) &&
+      (!('coordinateSystem' in data) || (data.coordinateSystem is string && data.coordinateSystem == 'WGS84')) &&
+      (!('epsg' in data) || ((data.epsg is int || data.epsg is number) && data.epsg == 4326)) &&
+      (!('editedByUid' in data) || data.editedByUid == null || (data.editedByUid is string && data.editedByUid == request.auth.uid)) &&
+      (!('editedByEmail' in data) || data.editedByEmail == null || (data.editedByEmail is string && data.editedByEmail.size() <= 150)) &&
+      (!('editedByLabel' in data) || (data.editedByLabel is string && data.editedByLabel.size() <= 120)) &&
+      (!('revertedFromLogId' in data) || data.revertedFromLogId == null || (data.revertedFromLogId is string && data.revertedFromLogId.size() <= 128)) &&
+      (!('synced' in data) || data.synced is bool);
+    }
+
+    // Health / connection probe document: allow single-doc get only; forbid collection list & writes
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // User-scoped data fortress (no client-side admin bypass)
+    match /users/{userId} {
+      allow get: if isUserOwner(userId);
+      allow list, write: if false;
+
+      match /plots/{plotId} {
+        allow get, delete: if isUserOwner(userId) && isValidId(plotId);
+        allow list: if isUserOwner(userId);
+        allow create: if isUserOwner(userId) && isValidId(plotId) && isValidPlot(incoming());
+        allow update: if isUserOwner(userId) && isValidId(plotId) && isValidPlot(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'plotNumber', 'municipality', 'community', 'lat', 'lng',
+            'easting', 'northing', 'coordinateSystem', 'epsg',
+            'source', 'classification', 'sourceKey', 'sourceDocument',
+            'provenanceDescription', 'verificationStatus', 'verifiedAt', 'verifiedBy',
+            'notes', 'boundaryVerificationStatus',
+            'offsetApplied', 'ownerName', 'landAreaSqFt', 'landAreaSqM', 'deedNumber',
+            'contractorNotes', 'updatedAt', 'synced'
+          ]);
+      }
+
+      match /settings/{docId} {
+        allow get, delete: if isUserOwner(userId) && isValidId(docId) && docId == 'preferences';
+        allow list: if false;
+        allow create: if isUserOwner(userId) && isValidId(docId) && docId == 'preferences' && isValidSettings(incoming());
+        allow update: if isUserOwner(userId) && isValidId(docId) && docId == 'preferences' && isValidSettings(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'language', 'theme', 'officeName', 'defaultMapApp', 'hasDismissedPWA', 'updatedAt'
+          ]);
+      }
+
+      match /municipalityReferencePoints/{refId} {
+        allow get, delete: if isUserOwner(userId) && isValidId(refId) && isValidMunicipalityRefId(refId);
+        allow list: if isUserOwner(userId);
+        allow create: if isUserOwner(userId) && isValidId(refId) && isValidMunicipalityRefId(refId) && isValidMunicipalityRef(incoming());
+        allow update: if isUserOwner(userId) && isValidId(refId) && isValidMunicipalityRefId(refId) && isValidMunicipalityRef(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'canonicalMunicipality', 'nameAr', 'nameEn', 'latitude', 'longitude',
+            'easting', 'northing', 'coordinateSystem', 'epsg', 'sourceUrl', 'sourceStatus',
+            'isUserModified', 'updatedAt', 'synced'
+          ]);
+      }
+
+      match /coordinateChangeLog/{logId} {
+        allow get: if isUserOwner(userId) && isValidId(logId);
+        allow list: if isUserOwner(userId);
+        allow create: if isUserOwner(userId) && isValidId(logId) && isValidCoordinateChangeLog(incoming());
+        allow update, delete: if false;
+      }
+    }
+  }
+}

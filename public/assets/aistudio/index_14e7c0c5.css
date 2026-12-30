@@ -1,0 +1,231 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "@fontsource/cairo/400.css";
+@import "@fontsource/cairo/600.css";
+@import "@fontsource/cairo/700.css";
+@import "@fontsource/cairo/800.css";
+@import "@fontsource/tajawal/400.css";
+@import "@fontsource/tajawal/500.css";
+@import "@fontsource/tajawal/700.css";
+
+@layer base {
+  :root {
+    --bg-primary: #F8FAFC;
+    --card-bg: #FFFFFF;
+    --brand-navy: #002B49;
+    --brand-primary: #003366;
+    --brand-accent: #D97706;
+    --brand-teal: #0D9488;
+    --text-primary: #0F172A;
+    --border-hairline: rgba(226, 232, 240, 0.9);
+  }
+
+  :root.dark, .dark {
+    color-scheme: dark;
+    --bg-primary: #040914;
+    --card-bg: rgba(9, 18, 36, 0.78);
+    --brand-navy: #030712;
+    --brand-primary: #38BDF8;
+    --brand-accent: #F59E0B;
+    --brand-teal: #22D3EE;
+    --text-primary: #F1F5F9;
+    --border-hairline: rgba(56, 189, 248, 0.16);
+  }
+
+  body {
+    font-family: 'Tajawal', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Cairo', sans-serif;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+}
+
+/* Futuristic Geospatial Grid Mesh */
+.gis-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.09) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.dark .gis-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+    radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.07), transparent 55%),
+    radial-gradient(circle at 80% 80%, rgba(245, 158, 11, 0.05), transparent 50%);
+  background-size: 32px 32px, 32px 32px, 100% 100%, 100% 100%;
+}
+
+/* Luxury Obsidian Glassmorphism Surface */
+.dark .twin-glass {
+  background: linear-gradient(155deg, rgba(11, 22, 46, 0.86) 0%, rgba(5, 11, 24, 0.92) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 0 rgba(56, 189, 248, 0.16),
+    0 18px 40px -18px rgba(2, 6, 23, 0.85);
+}
+
+.twin-glass-accent-top {
+  position: relative;
+}
+
+.dark .twin-glass-accent-top::before {
+  content: "";
+  position: absolute;
+  inset-inline: 16%;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.65), rgba(245, 158, 11, 0.55), transparent);
+  pointer-events: none;
+}
+
+/* Subtle Hologram Scanline Overlay */
+@keyframes holo-scan {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(300%); }
+}
+
+.holo-scanline {
+  background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.14), transparent);
+  animation: holo-scan 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holo-scanline,
+  .radar-ping {
+    animation: none !important;
+  }
+}
+
+/* Radar pulse animation for active pinpoint */
+@keyframes radar-pulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.8;
+  }
+  70% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.radar-ping {
+  animation: radar-pulse 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Leaflet dark styling: apply CSS filter ONLY to legacy bright tiles, NOT native Dark Matter or Satellite */
+.dark .leaflet-tile-invertable .leaflet-tile {
+  filter: brightness(0.72) invert(1) contrast(2.2) hue-rotate(195deg) saturate(0.35) brightness(0.78);
+}
+
+.dark .leaflet-container {
+  background: #040914 !important;
+}
+
+.dark .leaflet-bar a {
+  background-color: rgba(9, 18, 36, 0.92) !important;
+  color: #e2e8f0 !important;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.2) !important;
+}
+
+.dark .leaflet-bar a:hover {
+  background-color: rgba(15, 32, 63, 0.95) !important;
+  color: #38bdf8 !important;
+}
+
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip {
+  background: rgba(7, 15, 30, 0.96) !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(56, 189, 248, 0.35) !important;
+  box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.75) !important;
+  backdrop-filter: blur(12px);
+}
+
+/* Enhanced visibility for select dropdowns & options */
+select {
+  font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif !important;
+  font-size: 0.9375rem !important;
+  font-weight: 600 !important;
+  line-height: 1.5 !important;
+}
+
+select option {
+  font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif !important;
+  font-size: 0.9375rem !important;
+  font-weight: 600 !important;
+  padding: 10px 14px !important;
+  line-height: 1.8 !important;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.dark select option {
+  background-color: #081225 !important;
+  color: #f1f5f9 !important;
+}
+
+/* Leaflet map styles container */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  font-family: inherit;
+}
+
+/* Custom Print Styles */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  header,
+  main,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  #printable-statement-container {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 10px !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    visibility: visible !important;
+  }
+
+  #printable-statement-container * {
+    visibility: visible !important;
+  }
+}

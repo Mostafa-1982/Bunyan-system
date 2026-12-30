@@ -1,0 +1,335 @@
+{
+  "entities": {
+    "Plot": {
+      "title": "Plot",
+      "description": "Saved engineering plot record for Sharjah municipal land parcel with unified Phase 3 geodetic & provenance metadata",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique plot identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plotNumber": {
+          "type": "string",
+          "description": "Parcel or plot number",
+          "maxLength": 64
+        },
+        "municipality": {
+          "type": "string",
+          "description": "Municipality name in Sharjah",
+          "maxLength": 100
+        },
+        "community": {
+          "type": "string",
+          "description": "Community or district name",
+          "maxLength": 100
+        },
+        "lat": {
+          "type": "number",
+          "description": "Latitude coordinate in WGS84 (bounded 22.0..26.5)"
+        },
+        "lng": {
+          "type": "number",
+          "description": "Longitude coordinate in WGS84 (bounded 51.0..57.0)"
+        },
+        "easting": {
+          "type": "number",
+          "description": "UTM Zone 40N Easting in meters"
+        },
+        "northing": {
+          "type": "number",
+          "description": "UTM Zone 40N Northing in meters"
+        },
+        "coordinateSystem": {
+          "type": "string",
+          "description": "Geodetic datum name",
+          "enum": ["WGS84"],
+          "maxLength": 20
+        },
+        "epsg": {
+          "type": "number",
+          "description": "EPSG spatial reference identifier (4326)"
+        },
+        "source": {
+          "type": "string",
+          "description": "Geocoding source or provider",
+          "maxLength": 100
+        },
+        "classification": {
+          "type": "string",
+          "description": "Saved coordinate classification (cadastral_plot or community_centroid; search_failure is never stored with coordinates)",
+          "enum": ["cadastral_plot", "community_centroid"]
+        },
+        "sourceKey": {
+          "type": "string",
+          "description": "Key matching dataset entry or null",
+          "maxLength": 100
+        },
+        "sourceDocument": {
+          "type": "string",
+          "description": "Official cadastral survey document reference or null",
+          "maxLength": 200
+        },
+        "provenanceDescription": {
+          "type": "string",
+          "description": "Engineering source description",
+          "maxLength": 250
+        },
+        "verificationStatus": {
+          "type": "string",
+          "description": "Cadastral survey verification status",
+          "maxLength": 250
+        },
+        "verifiedAt": {
+          "type": "string",
+          "description": "ISO timestamp of official verification or null",
+          "maxLength": 50
+        },
+        "verifiedBy": {
+          "type": "string",
+          "description": "Verifier authority/engineer identifier or null",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "description": "Coordinate provenance and audit notes",
+          "maxLength": 500
+        },
+        "boundaryVerificationStatus": {
+          "type": "string",
+          "description": "Result of Sharjah MultiPolygon and municipality boundary screening",
+          "enum": ["verified", "incomplete", "municipality_mismatch", "outside_bounds"]
+        },
+        "offsetApplied": {
+          "type": "boolean",
+          "description": "Whether community grid offset was applied"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Landowner or client name",
+          "maxLength": 120
+        },
+        "landAreaSqFt": {
+          "type": "string",
+          "description": "Land area in square feet",
+          "maxLength": 50
+        },
+        "landAreaSqM": {
+          "type": "string",
+          "description": "Land area in square meters",
+          "maxLength": 50
+        },
+        "deedNumber": {
+          "type": "string",
+          "description": "Deed or title deed registration number",
+          "maxLength": 60
+        },
+        "contractorNotes": {
+          "type": "string",
+          "description": "Field inspection or engineering notes",
+          "maxLength": 1000
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the user who owns this plot record",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp in ISO format",
+          "maxLength": 50
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last update timestamp in ISO format",
+          "maxLength": 50
+        },
+        "synced": {
+          "type": "boolean",
+          "description": "Synchronization flag"
+        }
+      },
+      "required": [
+        "id",
+        "plotNumber",
+        "municipality",
+        "community",
+        "lat",
+        "lng",
+        "classification",
+        "source",
+        "userId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectSettings": {
+      "title": "ProjectSettings",
+      "description": "User preferences and office configuration",
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "Interface language",
+          "enum": ["ar", "en"],
+          "maxLength": 10
+        },
+        "theme": {
+          "type": "string",
+          "description": "Color theme",
+          "enum": ["light", "dark"],
+          "maxLength": 10
+        },
+        "officeName": {
+          "type": "string",
+          "description": "Contractor or engineering office name",
+          "maxLength": 150
+        },
+        "defaultMapApp": {
+          "type": "string",
+          "description": "Default navigation map app",
+          "enum": ["apple", "google"],
+          "maxLength": 20
+        },
+        "hasDismissedPWA": {
+          "type": "boolean",
+          "description": "PWA install prompt banner status"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User identifier",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last update timestamp in ISO format",
+          "maxLength": 50
+        }
+      },
+      "required": ["language", "theme", "officeName", "defaultMapApp", "userId", "updatedAt"]
+    },
+    "MunicipalityReferencePoint": {
+      "title": "MunicipalityReferencePoint",
+      "description": "User-scoped municipality main building coordinate reference override",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "mun_al_madam",
+            "mun_mleiha",
+            "mun_al_dhaid",
+            "mun_al_bataeh",
+            "mun_al_hamriyah",
+            "mun_sharjah_city",
+            "mun_kalba",
+            "mun_khorfakkan",
+            "mun_dibba_al_hisn"
+          ]
+        },
+        "canonicalMunicipality": { "type": "string", "maxLength": 100 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "nameEn": { "type": "string", "maxLength": 120 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "easting": { "type": "number" },
+        "northing": { "type": "number" },
+        "coordinateSystem": { "type": "string", "enum": ["WGS84"] },
+        "epsg": { "type": "number" },
+        "sourceUrl": { "type": "string", "maxLength": 200 },
+        "sourceStatus": { "type": "string", "enum": ["google_maps_link_matched"] },
+        "isUserModified": { "type": "boolean" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "synced": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "canonicalMunicipality",
+        "latitude",
+        "longitude",
+        "sourceStatus",
+        "userId",
+        "updatedAt"
+      ]
+    },
+    "CoordinateChangeLog": {
+      "title": "CoordinateChangeLog",
+      "description": "Immutable append-only audit trail for plot and municipality coordinate edits",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recordId": { "type": "string", "maxLength": 128 },
+        "recordType": { "type": "string", "enum": ["plot", "municipality_reference"] },
+        "recordLabel": { "type": "string", "maxLength": 160 },
+        "municipality": { "type": "string", "maxLength": 100 },
+        "community": { "type": "string", "maxLength": 100 },
+        "plotNumber": { "type": "string", "maxLength": 64 },
+        "previousLat": { "type": "number" },
+        "previousLng": { "type": "number" },
+        "newLat": { "type": "number" },
+        "newLng": { "type": "number" },
+        "previousEasting": { "type": "number" },
+        "previousNorthing": { "type": "number" },
+        "newEasting": { "type": "number" },
+        "newNorthing": { "type": "number" },
+        "coordinateSystem": { "type": "string", "enum": ["WGS84"] },
+        "epsg": { "type": "number" },
+        "editedAt": { "type": "string", "maxLength": 50 },
+        "editSource": { "type": "string", "maxLength": 120 },
+        "editedByUid": { "type": "string", "maxLength": 128 },
+        "editedByEmail": { "type": "string", "maxLength": 150 },
+        "editedByLabel": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "reviewStatus": {
+          "type": "string",
+          "enum": ["pending_review", "reviewed", "approved", "reverted"]
+        },
+        "actionType": { "type": "string", "enum": ["edit", "revert"] },
+        "revertedFromLogId": { "type": "string", "maxLength": 128 },
+        "classification": {
+          "type": "string",
+          "enum": ["cadastral_plot", "community_centroid", "municipality_building_reference"]
+        },
+        "userId": { "type": "string", "maxLength": 128 },
+        "synced": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "recordId",
+        "recordType",
+        "previousLat",
+        "previousLng",
+        "newLat",
+        "newLng",
+        "editedAt",
+        "editSource",
+        "reason",
+        "reviewStatus",
+        "actionType",
+        "classification",
+        "userId"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/plots/{plotId}": {
+      "schema": "Plot",
+      "description": "User-scoped saved plot survey records"
+    },
+    "/users/{userId}/settings/preferences": {
+      "schema": "ProjectSettings",
+      "description": "User-scoped project settings and preferences"
+    },
+    "/users/{userId}/municipalityReferencePoints/{refId}": {
+      "schema": "MunicipalityReferencePoint",
+      "description": "User-scoped edited municipality main building reference coordinates"
+    },
+    "/users/{userId}/coordinateChangeLog/{logId}": {
+      "schema": "CoordinateChangeLog",
+      "description": "Append-only immutable audit trail for coordinate edits and reverts"
+    }
+  }
+}

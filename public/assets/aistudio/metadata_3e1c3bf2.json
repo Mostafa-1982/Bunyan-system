@@ -1,0 +1,6 @@
+{
+  "name": "مستكشف قطع الأراضي - الشارقة",
+  "description": "مستكشف مواقع قطع أراضي إمارة الشارقة ومناطقها بدقة جغرافية وتصدير وطباعة البيانات",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

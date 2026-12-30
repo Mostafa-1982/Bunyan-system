@@ -1,0 +1,552 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated engineer user profile isolated per UID",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name",
+          "maxLength": 150
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified user email address",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last profile sync",
+          "maxLength": 64
+        }
+      },
+      "required": ["uid", "displayName", "email", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-provisioned administrator marker document",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "grantedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["uid", "email"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "A construction project managed within Al Bunyan Engineering Platform",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 250 },
+        "nameEn": { "type": "string", "maxLength": 250 },
+        "category": { "type": "string", "maxLength": 80 },
+        "projectType": { "type": "string", "maxLength": 60 },
+        "status": {
+          "type": "string",
+          "enum": ["permitting", "under_construction", "suspended", "completed"]
+        },
+        "ownerName": { "type": "string", "maxLength": 200 },
+        "ownerPhone": { "type": "string", "maxLength": 50 },
+        "ownerEmail": { "type": "string", "maxLength": 254 },
+        "ownerNationalId": { "type": "string", "maxLength": 64 },
+        "consultantOffice": { "type": "string", "maxLength": 200 },
+        "consultantEngineer": { "type": "string", "maxLength": 200 },
+        "consultantPhone": { "type": "string", "maxLength": 50 },
+        "consultantEmail": { "type": "string", "maxLength": 254 },
+        "consultantLicenseNo": { "type": "string", "maxLength": 100 },
+        "contractorBranch": { "type": "string", "maxLength": 150 },
+        "residentEngineer": { "type": "string", "maxLength": 200 },
+        "permitNumber": { "type": "string", "maxLength": 100 },
+        "municipalityProjectNumber": { "type": "string", "maxLength": 64 },
+        "permitDate": { "type": "string", "maxLength": 64 },
+        "permitExpiryDate": { "type": "string", "maxLength": 64 },
+        "licensingAuthority": { "type": "string", "maxLength": 200 },
+        "gisData": { "type": "object" },
+        "approvedBudget": { "type": "number" },
+        "invoicedAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "retentionPercentage": { "type": "number" },
+        "actualProgress": { "type": "number" },
+        "plannedProgress": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "expectedCompletionDate": { "type": "string", "maxLength": 64 },
+        "phases": { "type": "array" },
+        "paymentMilestones": { "type": "array" },
+        "documents": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "code", "name", "category", "projectType", "status", "ownerName", "createdAt", "updatedAt"]
+    },
+    "GovernmentTransaction": {
+      "title": "GovernmentTransaction",
+      "description": "Official municipal or utility transaction linked to a construction project",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectCode": { "type": "string", "maxLength": 100 },
+        "projectName": { "type": "string", "maxLength": 250 },
+        "authority": { "type": "string", "maxLength": 80 },
+        "transactionNumber": { "type": "string", "maxLength": 100 },
+        "serviceName": { "type": "string", "maxLength": 250 },
+        "submissionDate": { "type": "string", "maxLength": 64 },
+        "lastUpdateDate": { "type": "string", "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "in_review", "action_required", "pending_inspection"]
+        },
+        "reviewEngineer": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "officialPortalUrl": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "ownerUid", "projectId", "authority", "transactionNumber", "serviceName", "status"]
+    },
+    "TakeoffSheet": {
+      "title": "TakeoffSheet",
+      "description": "Engineering drawing sheet linked to a project",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 250 },
+        "titleEn": { "type": "string", "maxLength": 250 },
+        "discipline": { "type": "string", "maxLength": 60 },
+        "floor": { "type": "string", "maxLength": 120 },
+        "sheetNumber": { "type": "string", "maxLength": 64 },
+        "fileUrl": { "type": "string", "maxLength": 800000 },
+        "fileType": { "type": "string", "maxLength": 32 },
+        "pageNumber": { "type": "number" },
+        "totalPages": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "scale": { "type": "object" },
+        "thumbnailUrl": { "type": "string", "maxLength": 500000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "projectId", "title", "discipline", "floor", "fileType", "scale", "createdAt"]
+    },
+    "TakeoffMeasurement": {
+      "title": "TakeoffMeasurement",
+      "description": "Project-scoped BOQ quantity measurement linked optionally to PDF or BIM element",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "sheetId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 250 },
+        "category": { "type": "string", "maxLength": 64 },
+        "toolType": { "type": "string", "maxLength": 32 },
+        "points": { "type": "array" },
+        "color": { "type": "string", "maxLength": 32 },
+        "opacity": { "type": "number" },
+        "lineWidth": { "type": "number" },
+        "pixelLength": { "type": "number" },
+        "pixelArea": { "type": "number" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 20 },
+        "heightOrDepth": { "type": "number" },
+        "multiplier": { "type": "number" },
+        "isDeduction": { "type": "boolean" },
+        "materialRate": { "type": "number" },
+        "laborRate": { "type": "number" },
+        "totalUnitRate": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "bimElementId": { "type": "string", "maxLength": 128 },
+        "bimElementName": { "type": "string", "maxLength": 250 },
+        "bimGridRef": { "type": "string", "maxLength": 120 },
+        "pdfDocFingerprint": { "type": "string", "maxLength": 256 },
+        "sourceEngine": { "type": "string", "maxLength": 32 },
+        "isDemo": { "type": "boolean" },
+        "isUncalibrated": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "sheetId", "projectId", "name", "category", "toolType", "points", "quantity", "unit", "totalCost", "createdAt", "updatedAt"]
+    },
+    "BimModel": {
+      "title": "BimModel",
+      "description": "Per-project BIM 3D parametric model elements and drawing verification report",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "elements": { "type": "array" },
+        "report": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "projectId", "elements", "report", "updatedAt"]
+    },
+    "DocumentManifest": {
+      "title": "DocumentManifest",
+      "description": "Metadata manifest for chunked binary engineering drawings and PDFs persisted in Firestore",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "docId": { "type": "string", "maxLength": 128 },
+        "totalChunks": { "type": "number" },
+        "totalBytes": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "docId", "totalChunks", "totalBytes", "mimeType", "updatedAt"]
+    },
+    "DocumentChunk": {
+      "title": "DocumentChunk",
+      "description": "Base64-encoded binary slice of an engineering PDF or drawing document",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "docId": { "type": "string", "maxLength": 128 },
+        "chunkIndex": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "dataBase64": { "type": "string", "maxLength": 800000 }
+      },
+      "required": ["ownerUid", "docId", "chunkIndex", "totalChunks", "dataBase64"]
+    },
+    "Plot": {
+      "title": "Plot",
+      "description": "Saved engineering plot record for Sharjah municipal land parcel with unified geodetic & provenance metadata",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique plot identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plotNumber": {
+          "type": "string",
+          "description": "Parcel or plot number",
+          "maxLength": 64
+        },
+        "municipality": {
+          "type": "string",
+          "description": "Municipality name in Sharjah",
+          "maxLength": 100
+        },
+        "community": {
+          "type": "string",
+          "description": "Community or district name",
+          "maxLength": 100
+        },
+        "lat": {
+          "type": "number",
+          "description": "Latitude coordinate in WGS84 (bounded 22.0..26.5)"
+        },
+        "lng": {
+          "type": "number",
+          "description": "Longitude coordinate in WGS84 (bounded 51.0..57.0)"
+        },
+        "easting": {
+          "type": "number",
+          "description": "UTM Zone 40N Easting in meters"
+        },
+        "northing": {
+          "type": "number",
+          "description": "UTM Zone 40N Northing in meters"
+        },
+        "coordinateSystem": {
+          "type": "string",
+          "description": "Geodetic datum name",
+          "enum": ["WGS84"],
+          "maxLength": 20
+        },
+        "epsg": {
+          "type": "number",
+          "description": "EPSG spatial reference identifier (4326)"
+        },
+        "source": {
+          "type": "string",
+          "description": "Geocoding source or provider",
+          "maxLength": 100
+        },
+        "classification": {
+          "type": "string",
+          "description": "Saved coordinate classification (cadastral_plot or community_centroid)",
+          "enum": ["cadastral_plot", "community_centroid"]
+        },
+        "sourceKey": {
+          "type": "string",
+          "description": "Key matching dataset entry or null",
+          "maxLength": 100
+        },
+        "sourceDocument": {
+          "type": "string",
+          "description": "Official cadastral survey document reference or null",
+          "maxLength": 200
+        },
+        "provenanceDescription": {
+          "type": "string",
+          "description": "Engineering source description",
+          "maxLength": 250
+        },
+        "verificationStatus": {
+          "type": "string",
+          "description": "Cadastral survey verification status",
+          "maxLength": 250
+        },
+        "verifiedAt": {
+          "type": "string",
+          "description": "ISO timestamp of official verification or null",
+          "maxLength": 50
+        },
+        "verifiedBy": {
+          "type": "string",
+          "description": "Verifier authority/engineer identifier or null",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "description": "Coordinate provenance and audit notes",
+          "maxLength": 500
+        },
+        "boundaryVerificationStatus": {
+          "type": "string",
+          "description": "Result of Sharjah MultiPolygon and municipality boundary screening",
+          "enum": ["verified", "incomplete", "municipality_mismatch", "outside_bounds"]
+        },
+        "offsetApplied": {
+          "type": "boolean",
+          "description": "Whether community grid offset was applied"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Landowner or client name",
+          "maxLength": 120
+        },
+        "landAreaSqFt": {
+          "type": "string",
+          "description": "Land area in square feet",
+          "maxLength": 50
+        },
+        "landAreaSqM": {
+          "type": "string",
+          "description": "Land area in square meters",
+          "maxLength": 50
+        },
+        "deedNumber": {
+          "type": "string",
+          "description": "Deed or title deed registration number",
+          "maxLength": 60
+        },
+        "contractorNotes": {
+          "type": "string",
+          "description": "Field inspection or engineering notes",
+          "maxLength": 1000
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the user who owns this plot record",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp in ISO format",
+          "maxLength": 50
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last update timestamp in ISO format",
+          "maxLength": 50
+        },
+        "synced": {
+          "type": "boolean",
+          "description": "Synchronization flag"
+        }
+      },
+      "required": [
+        "id",
+        "plotNumber",
+        "municipality",
+        "community",
+        "lat",
+        "lng",
+        "classification",
+        "source",
+        "userId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MunicipalityReferencePoint": {
+      "title": "MunicipalityReferencePoint",
+      "description": "User-scoped municipality main building coordinate reference override",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "mun_al_madam",
+            "mun_mleiha",
+            "mun_al_dhaid",
+            "mun_al_bataeh",
+            "mun_al_hamriyah",
+            "mun_sharjah_city",
+            "mun_kalba",
+            "mun_khorfakkan",
+            "mun_dibba_al_hisn"
+          ]
+        },
+        "canonicalMunicipality": { "type": "string", "maxLength": 100 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "nameEn": { "type": "string", "maxLength": 120 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "easting": { "type": "number" },
+        "northing": { "type": "number" },
+        "coordinateSystem": { "type": "string", "enum": ["WGS84"] },
+        "epsg": { "type": "number" },
+        "sourceUrl": { "type": "string", "maxLength": 200 },
+        "sourceStatus": { "type": "string", "enum": ["google_maps_link_matched"] },
+        "isUserModified": { "type": "boolean" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 50 },
+        "synced": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "canonicalMunicipality",
+        "latitude",
+        "longitude",
+        "sourceStatus",
+        "userId",
+        "updatedAt"
+      ]
+    },
+    "CoordinateChangeLog": {
+      "title": "CoordinateChangeLog",
+      "description": "Immutable append-only audit trail for plot and municipality coordinate edits",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recordId": { "type": "string", "maxLength": 128 },
+        "recordType": { "type": "string", "enum": ["plot", "municipality_reference"] },
+        "recordLabel": { "type": "string", "maxLength": 160 },
+        "municipality": { "type": "string", "maxLength": 100 },
+        "community": { "type": "string", "maxLength": 100 },
+        "plotNumber": { "type": "string", "maxLength": 64 },
+        "previousLat": { "type": "number" },
+        "previousLng": { "type": "number" },
+        "newLat": { "type": "number" },
+        "newLng": { "type": "number" },
+        "previousEasting": { "type": "number" },
+        "previousNorthing": { "type": "number" },
+        "newEasting": { "type": "number" },
+        "newNorthing": { "type": "number" },
+        "coordinateSystem": { "type": "string", "enum": ["WGS84"] },
+        "epsg": { "type": "number" },
+        "editedAt": { "type": "string", "maxLength": 50 },
+        "editSource": { "type": "string", "maxLength": 120 },
+        "editedByUid": { "type": "string", "maxLength": 128 },
+        "editedByEmail": { "type": "string", "maxLength": 150 },
+        "editedByLabel": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "reviewStatus": {
+          "type": "string",
+          "enum": ["pending_review", "reviewed", "approved", "reverted"]
+        },
+        "actionType": { "type": "string", "enum": ["edit", "revert"] },
+        "revertedFromLogId": { "type": "string", "maxLength": 128 },
+        "classification": {
+          "type": "string",
+          "enum": ["cadastral_plot", "community_centroid", "municipality_building_reference"]
+        },
+        "userId": { "type": "string", "maxLength": 128 },
+        "synced": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "recordId",
+        "recordType",
+        "previousLat",
+        "previousLng",
+        "newLat",
+        "newLng",
+        "editedAt",
+        "editSource",
+        "reason",
+        "reviewStatus",
+        "actionType",
+        "classification",
+        "userId"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores isolated user profiles keyed by Firebase Auth UID"
+    },
+    "/users/{userId}/plots/{plotId}": {
+      "schema": { "$ref": "#/entities/Plot" },
+      "description": "User-scoped Sharjah GIS saved plot survey records"
+    },
+    "/users/{userId}/municipalityReferencePoints/{refId}": {
+      "schema": { "$ref": "#/entities/MunicipalityReferencePoint" },
+      "description": "User-scoped edited Sharjah municipality main building reference coordinates"
+    },
+    "/users/{userId}/coordinateChangeLog/{logId}": {
+      "schema": { "$ref": "#/entities/CoordinateChangeLog" },
+      "description": "Append-only immutable audit trail for Sharjah GIS coordinate edits and reverts"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Server-managed administrator role markers"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Stores construction projects scoped by ownerUid"
+    },
+    "/government_transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/GovernmentTransaction" },
+      "description": "Stores municipal and governmental permits scoped by ownerUid"
+    },
+    "/takeoff_sheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/TakeoffSheet" },
+      "description": "Stores engineering takeoff drawing sheets scoped by ownerUid"
+    },
+    "/takeoff_measurements/{measurementId}": {
+      "schema": { "$ref": "#/entities/TakeoffMeasurement" },
+      "description": "Stores project-scoped BOQ and takeoff measurements scoped by ownerUid"
+    },
+    "/bim_models/{projectId}": {
+      "schema": { "$ref": "#/entities/BimModel" },
+      "description": "Stores per-project BIM 3D model state and verification report scoped by ownerUid"
+    },
+    "/document_manifests/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentManifest" },
+      "description": "Stores manifests for persisted engineering PDF/image documents scoped by ownerUid"
+    },
+    "/document_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DocumentChunk" },
+      "description": "Stores base64 slices of persisted engineering PDF/image documents scoped by ownerUid"
+    }
+  }
+}
