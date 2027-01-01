@@ -7,6 +7,8 @@ import {
   Upload,
   CheckCircle,
   AlertCircle,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 
 interface BackupSyncModalProps {
@@ -19,6 +21,7 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({ isOpen, onClos
     t,
     language,
     projects,
+    selectedProject,
     governmentTransactions,
     exportSystemBackup,
     restoreSystemBackup,
@@ -29,11 +32,32 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({ isOpen, onClos
     cloudUserEmail,
     loginWithGoogle,
     flushSyncOutbox,
+    verifyProjectCloudSync,
   } = useApp();
 
   const isRtl = language === 'ar';
   const [restoreStatus, setRestoreStatus] = useState<{ success?: boolean; msg?: string } | null>(null);
+  const [isVerifyingCloud, setIsVerifyingCloud] = useState(false);
+  const [cloudVerifyResult, setCloudVerifyResult] = useState<{
+    ok: boolean;
+    status: string;
+    msg: string;
+    serverUpdatedAt?: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleVerifyCloud = async () => {
+    setIsVerifyingCloud(true);
+    setCloudVerifyResult(null);
+    const res = await verifyProjectCloudSync(selectedProject?.id || projects[0]?.id);
+    setIsVerifyingCloud(false);
+    setCloudVerifyResult({
+      ok: res.ok,
+      status: res.status,
+      msg: isRtl ? res.messageAr : res.messageEn,
+      serverUpdatedAt: res.serverUpdatedAt,
+    });
+  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -100,16 +124,67 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({ isOpen, onClos
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">{t.dbEngine}</span>
-            {!isCloudAuthenticated ? (
-              <Button variant="gold" size="xs" onClick={() => loginWithGoogle()}>
-                {isRtl ? 'ربط حساب Google للمزامنة السحابية' : 'Connect Google Cloud Sync'}
-              </Button>
-            ) : pendingSyncCount > 0 ? (
-              <Button variant="outline" size="xs" onClick={() => flushSyncOutbox()}>
-                {isRtl ? `مزامنة المعلق (${pendingSyncCount})` : `Sync Queued (${pendingSyncCount})`}
-              </Button>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {!isCloudAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => void loginWithGoogle()}
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-gradient-to-l from-[#E11D48] to-[#F43F5E] hover:opacity-95 shadow-sm shadow-rose-500/25 cursor-pointer"
+                >
+                  {isRtl ? 'ربط حساب Google للمزامنة السحابية' : 'Connect Google Cloud Sync'}
+                </button>
+              ) : (
+                <>
+                  {pendingSyncCount > 0 && (
+                    <Button variant="outline" size="xs" onClick={() => void flushSyncOutbox()}>
+                      {isRtl ? `مزامنة المعلق (${pendingSyncCount})` : `Sync Queued (${pendingSyncCount})`}
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isVerifyingCloud}
+                    onClick={() => void handleVerifyCloud()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-gradient-to-l from-[#E11D48] to-[#F43F5E] hover:opacity-95 shadow-sm shadow-rose-500/25 disabled:opacity-60 cursor-pointer"
+                  >
+                    {isVerifyingCloud ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isVerifyingCloud
+                        ? isRtl ? 'جارِ التحقق من الخادم...' : 'Verifying...'
+                        : isRtl ? 'تأكيد المزامنة السحابية الآن' : 'Verify Cloud Sync Now'}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
+          {cloudVerifyResult && (
+            <div
+              className={`mt-2 p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
+                cloudVerifyResult.ok
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-700/60 text-amber-800 dark:text-amber-200'
+              }`}
+            >
+              {cloudVerifyResult.ok ? (
+                <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              )}
+              <div className="space-y-0.5">
+                <div className="font-semibold">{cloudVerifyResult.msg}</div>
+                {cloudVerifyResult.serverUpdatedAt && (
+                  <div className="font-mono text-[10px] opacity-80">
+                    {isRtl ? 'ختم الخادم:' : 'Server Timestamp:'}{' '}
+                    {new Date(cloudVerifyResult.serverUpdatedAt).toLocaleString()}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Counts */}

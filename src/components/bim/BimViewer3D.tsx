@@ -76,6 +76,8 @@ import {
   Palette,
   AlertTriangle,
   X,
+  Camera,
+  FileText,
 } from 'lucide-react';
 
 function stripUndefinedDeep<T>(val: T): T {
@@ -253,6 +255,8 @@ export const BimViewer3D: React.FC = () => {
   const [isDockCollapsed, setIsDockCollapsed] = useState(false);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [showDrawingRef, setShowDrawingRef] = useState(false);
+  const [drawingRefExpanded, setDrawingRefExpanded] = useState(false);
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastImpactBanner, setLastImpactBanner] = useState<{
@@ -1332,6 +1336,30 @@ export const BimViewer3D: React.FC = () => {
     setIsMeasureActive(true);
   };
 
+  const handleCaptureSnapshot = () => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    if (!renderer || !scene || !camera) {
+      setToastMessage('تعذر التقاط الصورة — عارض WebGL غير جاهز.');
+      window.setTimeout(() => setToastMessage(null), 2600);
+      return;
+    }
+    try {
+      renderer.render(scene, camera);
+      const dataUrl = renderer.domElement.toDataURL('image/png');
+      const link = document.createElement('a');
+      const safeCode = (selectedProject?.code || 'BIM').replace(/[^a-zA-Z0-9_-]/g, '_');
+      link.download = `Al-Bunyan_${safeCode}_3D_${new Date().toISOString().split('T')[0]}.png`;
+      link.href = dataUrl;
+      link.click();
+      setToastMessage('تم حفظ لقطة النموذج ثلاثي الأبعاد (PNG) بنجاح.');
+    } catch {
+      setToastMessage('تعذر تصدير لقطة 3D — يرجى المحاولة مجدداً.');
+    }
+    window.setTimeout(() => setToastMessage(null), 2800);
+  };
+
   const sectionMin = sectionPlane === 'x' ? modelBounds.minX - 1 : sectionPlane === 'z' ? modelBounds.minZ - 1 : modelBounds.minY - 1;
   const sectionMax = sectionPlane === 'x' ? modelBounds.maxX + 1 : sectionPlane === 'z' ? modelBounds.maxZ + 1 : modelBounds.maxY + 1;
 
@@ -1638,6 +1666,30 @@ export const BimViewer3D: React.FC = () => {
 
           <button
             type="button"
+            onClick={handleCaptureSnapshot}
+            className="p-1.5 rounded-lg bg-white dark:bg-[#0E1729] border border-slate-200 dark:border-[#223049] text-slate-600 dark:text-slate-300 hover:text-[#E11D48] dark:hover:text-[#F43F5E] transition-colors cursor-pointer"
+            title="التقاط وحفظ صورة PNG من النموذج ثلاثي الأبعاد"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
+
+          {drawingReport.calibration?.imagePreviewDataUrl && (
+            <button
+              type="button"
+              onClick={() => setShowDrawingRef((v) => !v)}
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                showDrawingRef
+                  ? 'bg-[#0891B2] text-white border-[#0891B2] dark:bg-cyan-500/20 dark:text-[#22D3EE] dark:border-cyan-400/50'
+                  : 'bg-white dark:bg-[#0E1729] text-slate-500 dark:text-slate-400 border-slate-200 dark:border-[#223049] hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="عرض / إخفاء لوحة PDF المرجعية بجانب المجسم ثلاثي الأبعاد"
+            >
+              <FileText className="w-4 h-4" />
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() => setIsCinemaMode(!isCinemaMode)}
             className="p-1.5 rounded-lg bg-white dark:bg-[#0E1729] border border-slate-200 dark:border-[#223049] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             title={isCinemaMode ? 'تصغير' : 'ملء الشاشة'}
@@ -1938,6 +1990,68 @@ export const BimViewer3D: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Floating PDF / Source Drawing Reference Card */}
+          {showDrawingRef && drawingReport.calibration?.imagePreviewDataUrl && (
+            <div
+              className={`absolute bottom-14 right-3 z-20 rounded-xl bg-white/95 dark:bg-[#0A1324]/95 backdrop-blur-md border border-cyan-400/50 shadow-2xl overflow-hidden transition-all ${
+                drawingRefExpanded ? 'w-[460px] max-w-[90%]' : 'w-64'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-[#1E2E4A] text-[11px]">
+                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+                  <FileText className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#22D3EE] shrink-0" />
+                  <span className="truncate">{drawingReport.sourceFile || 'PDF Reference Sheet'}</span>
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDrawingRefExpanded((v) => !v)}
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-[#1E2E4A] text-slate-500 dark:text-slate-300 cursor-pointer"
+                    title={drawingRefExpanded ? 'تصغير اللوحة' : 'تكبير اللوحة'}
+                  >
+                    {drawingRefExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDrawingRef(false)}
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-[#1E2E4A] text-slate-500 dark:text-slate-300 cursor-pointer"
+                    title="إغلاق"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+              <div className={`bg-white flex items-center justify-center p-1.5 ${drawingRefExpanded ? 'max-h-72' : 'max-h-40'}`}>
+                <img
+                  src={drawingReport.calibration.imagePreviewDataUrl}
+                  alt="PDF Drawing Reference"
+                  className={`object-contain w-full ${drawingRefExpanded ? 'max-h-[270px]' : 'max-h-[148px]'}`}
+                />
+              </div>
+              <div className="px-3 py-2 border-t border-slate-200 dark:border-[#1E2E4A] flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-mono text-slate-500 dark:text-slate-300 tabular-nums">
+                  {drawingReport.overallDimensions.length.toFixed(1)}×{drawingReport.overallDimensions.width.toFixed(1)}m · {drawingReport.storeysCount}F
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsCalibrationOpen(true)}
+                    className="px-2 py-0.5 rounded border border-cyan-500/40 text-[#0891B2] dark:text-[#22D3EE] hover:bg-cyan-500/10 font-semibold cursor-pointer"
+                  >
+                    معايرة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsImportModalOpen(true)}
+                    className="px-2 py-0.5 rounded border border-rose-500/40 text-[#E11D48] dark:text-[#F43F5E] hover:bg-rose-500/10 font-semibold cursor-pointer"
+                  >
+                    استبدال PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Section Plane & 3-Axis Section Box Controls */}
           {isSectionActive && (

@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Box, Layers, Maximize2, Ruler } from 'lucide-react';
-import { DigitalTwin3DScene } from './DigitalTwin3DScene';
+import { DigitalTwin3DScene, Parcel3DVertex } from './DigitalTwin3DScene';
 import { CadastralResolutionResult } from '../types';
+import type { ParsedParcelPolygon } from '../utils/parcelCornerParser';
 
 interface DigitalTwinBIMPanelProps {
   language: 'ar' | 'en';
   result?: CadastralResolutionResult | null;
   projectPlotAreaSqM?: number;
+  cornerPolygon?: ParsedParcelPolygon | null;
   onOpen3DBim?: () => void;
 }
 
@@ -14,10 +16,14 @@ export const DigitalTwinBIMPanel: React.FC<DigitalTwinBIMPanelProps> = ({
   language,
   result,
   projectPlotAreaSqM,
+  cornerPolygon = null,
   onOpen3DBim,
 }) => {
   const isAr = language === 'ar';
-  const defaultSide = projectPlotAreaSqM && projectPlotAreaSqM > 40 ? Math.round(Math.sqrt(projectPlotAreaSqM)) : 28;
+  const defaultSide =
+    projectPlotAreaSqM && projectPlotAreaSqM > 40
+      ? Math.round(Math.sqrt(projectPlotAreaSqM))
+      : 28;
   const [plotLengthM, setPlotLengthM] = useState<number>(Math.round(defaultSide * 1.15));
   const [plotWidthM, setPlotWidthM] = useState<number>(Math.round(defaultSide * 0.9));
   const [showEnvelope, setShowEnvelope] = useState<boolean>(false);
@@ -30,10 +36,38 @@ export const DigitalTwinBIMPanel: React.FC<DigitalTwinBIMPanelProps> = ({
     sideRight: 1.5,
   };
 
-  const buildableL = Math.max(0, plotLengthM - setbacks.sideLeft - setbacks.sideRight);
-  const buildableW = Math.max(0, plotWidthM - setbacks.front - setbacks.rear);
-  const plotArea = plotLengthM * plotWidthM;
-  const buildableArea = buildableL * buildableW;
+  const polygonVertices = useMemo<Parcel3DVertex[] | null>(() => {
+    if (!cornerPolygon || cornerPolygon.corners.length < 3) return null;
+    return cornerPolygon.corners.map((c) => ({
+      label: c.label,
+      x: c.localX,
+      y: c.localY,
+    }));
+  }, [cornerPolygon]);
+
+  const effectiveLength = cornerPolygon ? cornerPolygon.boundingLengthM : plotLengthM;
+  const effectiveWidth = cornerPolygon ? cornerPolygon.boundingWidthM : plotWidthM;
+  const plotArea = cornerPolygon ? cornerPolygon.areaSqM : plotLengthM * plotWidthM;
+  const buildableL = Math.max(0, effectiveLength - setbacks.sideLeft - setbacks.sideRight);
+  const buildableW = Math.max(0, effectiveWidth - setbacks.front - setbacks.rear);
+  const buildableArea = cornerPolygon
+    ? Math.max(
+        0,
+        plotArea *
+          Math.pow(
+            Math.max(
+              0.25,
+              Math.min(
+                0.96,
+                1 -
+                  ((setbacks.front + setbacks.rear + setbacks.sideLeft + setbacks.sideRight) / 2) /
+                    Math.max(6, Math.min(effectiveLength, effectiveWidth))
+              )
+            ),
+            2
+          )
+      )
+    : buildableL * buildableW;
 
   return (
     <div className="rounded-2xl border border-slate-200 dark:border-[#1E2E4A] bg-white dark:bg-[#0A1324] overflow-hidden shadow-sm">
@@ -43,13 +77,22 @@ export const DigitalTwinBIMPanel: React.FC<DigitalTwinBIMPanelProps> = ({
             <Box className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
-              {isAr ? 'التوأم الرقمي لقطعة الأرض (Digital Twin 3D)' : 'Land Parcel 3D Digital Twin'}
+            <h3 className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>{isAr ? 'التوأم الرقمي لقطعة الأرض (Digital Twin 3D)' : 'Land Parcel 3D Digital Twin'}</span>
+              {cornerPolygon && (
+                <span className="rounded-full border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-[#E11D48] dark:text-[#F43F5E]">
+                  {isAr ? `حدود مساحية حقيقية (${cornerPolygon.corners.length} زوايا)` : `Real Survey (${cornerPolygon.corners.length} pts)`}
+                </span>
+              )}
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {isAr
-                ? 'يعرض حدود الأرض والارتدادات التنظيمية فقط دون تخمين أي مجسم مبنى'
-                : 'Displays parcel boundary & setbacks only without guessing building massing'}
+              {cornerPolygon
+                ? isAr
+                  ? `المحيط: ${cornerPolygon.perimeterM.toFixed(1)} م · المساحة: ${cornerPolygon.areaSqM.toFixed(1)} م² (${cornerPolygon.areaSqFt.toFixed(0)} قدم²)`
+                  : `Perimeter: ${cornerPolygon.perimeterM.toFixed(1)} m · Area: ${cornerPolygon.areaSqM.toFixed(1)} m²`
+                : isAr
+                ? 'يعرض حدود الأرض والارتدادات التنظيمية فقط — يمكنك استيراد زوايا الكروكي أعلاه لرسم الشكل الفعلي.'
+                : 'Displays parcel boundary & setbacks only — import real corners above for exact shape.'}
             </p>
           </div>
         </div>
@@ -91,9 +134,10 @@ export const DigitalTwinBIMPanel: React.FC<DigitalTwinBIMPanelProps> = ({
             type="number"
             min={10}
             max={200}
-            value={plotLengthM}
+            disabled={Boolean(cornerPolygon)}
+            value={Math.round(effectiveLength * 10) / 10}
             onChange={(e) => setPlotLengthM(Math.max(10, Number(e.target.value)))}
-            className="w-full h-8 px-2 rounded-lg border border-slate-300 dark:border-[#1E2E4A] bg-slate-50 dark:bg-[#040914] font-mono text-xs"
+            className="w-full h-8 px-2 rounded-lg border border-slate-300 dark:border-[#1E2E4A] bg-slate-50 dark:bg-[#040914] font-mono text-xs disabled:opacity-60"
           />
         </label>
         <label className="space-y-1">
@@ -102,9 +146,10 @@ export const DigitalTwinBIMPanel: React.FC<DigitalTwinBIMPanelProps> = ({
             type="number"
             min={10}
             max={200}
-            value={plotWidthM}
+            disabled={Boolean(cornerPolygon)}
+            value={Math.round(effectiveWidth * 10) / 10}
             onChange={(e) => setPlotWidthM(Math.max(10, Number(e.target.value)))}
-            className="w-full h-8 px-2 rounded-lg border border-slate-300 dark:border-[#1E2E4A] bg-slate-50 dark:bg-[#040914] font-mono text-xs"
+            className="w-full h-8 px-2 rounded-lg border border-slate-300 dark:border-[#1E2E4A] bg-slate-50 dark:bg-[#040914] font-mono text-xs disabled:opacity-60"
           />
         </label>
         <label className="space-y-1">
@@ -131,17 +176,20 @@ export const DigitalTwinBIMPanel: React.FC<DigitalTwinBIMPanelProps> = ({
       {/* 3D Canvas */}
       <div className="relative h-[400px] bg-[#040914]">
         <DigitalTwin3DScene
-          plotLengthM={plotLengthM}
-          plotWidthM={plotWidthM}
+          plotLengthM={effectiveLength}
+          plotWidthM={effectiveWidth}
           setbacks={setbacks}
           plotNumber={result?.plotNumber}
           showBuildEnvelope={showEnvelope}
           envelopeHeightM={envelopeHeightM}
+          polygonVertices={polygonVertices}
         />
         <div className="absolute bottom-3 start-3 rounded-lg border border-[#1E2E4A] bg-[#0A1324]/85 px-3 py-1.5 text-[10px] text-slate-300 backdrop-blur-xs flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E]" />
-            {isAr ? 'حدود القطعة' : 'Parcel Boundary'}
+            {cornerPolygon
+              ? isAr ? 'حدود الكروكي الحقيقية' : 'Real Survey Boundary'
+              : isAr ? 'حدود القطعة' : 'Parcel Boundary'}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE]" />

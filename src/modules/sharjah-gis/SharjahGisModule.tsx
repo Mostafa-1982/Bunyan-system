@@ -23,6 +23,11 @@ import { GPSLocationModal } from './components/GPSLocationModal';
 import { CadastralResolutionResult } from './types';
 import { getZoningInfo } from '../../data/zoningData';
 import { evaluateMunicipalSpatialComparison } from '../../utils/spatialDistance';
+import { ParcelCornerImporter } from './components/ParcelCornerImporter';
+import {
+  ParsedParcelPolygon,
+  buildParcelPolygonFromWgs84,
+} from './utils/parcelCornerParser';
 
 interface SharjahGisModuleProps {
   selectedProject?: Project | null;
@@ -42,9 +47,12 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
     setSelectedProject,
     setActiveTab,
     updateProject,
+    verifyProjectCloudSync,
+    currentUser,
   } = useApp();
   const isRtl = language === 'ar';
   const activeProject = propProject ?? ctxProject ?? null;
+  const isReadOnlyRole = currentUser?.role === 'accountant';
 
   const {
     selectedMunicipality,
@@ -60,7 +68,8 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
   const [subTab, setSubTab] = useState<GisSubTab>('explorer');
   const [isConverterOpen, setIsConverterOpen] = useState(false);
   const [isGpsOpen, setIsGpsOpen] = useState(false);
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [syncToast, setSyncToast] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [cornerPolygon, setCornerPolygon] = useState<ParsedParcelPolygon | null>(null);
 
   useEffect(() => {
     void loadUserState();
@@ -81,12 +90,97 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
     syncFromProject,
   ]);
 
+  // Hydrate real parcel corner coordinates from activeProject.gisData if previously saved
+  useEffect(() => {
+    const savedCorners = activeProject?.gisData?.cornerCoordinates;
+    if (Array.isArray(savedCorners) && savedCorners.length >= 3) {
+      const rebuilt = buildParcelPolygonFromWgs84(
+        savedCorners.map((c) => ({ label: c.label, lat: c.lat, lng: c.lng })),
+        activeProject?.gisData?.cornerSourceFormat || 'manual',
+        selectedMunicipality
+      );
+      if (rebuilt.ok && rebuilt.polygon) {
+        setCornerPolygon(rebuilt.polygon);
+        return;
+      }
+    }
+    setCornerPolygon(null);
+  }, [activeProject?.id, activeProject?.gisData?.cornerCoordinates, activeProject?.gisData?.cornerSourceFormat, selectedMunicipality]);
+
+  const showToast = (tone: 'ok' | 'warn' | 'err', text: string, ms = 5000) => {
+    setSyncToast({ tone, text });
+    setTimeout(() => setSyncToast(null), ms);
+  };
+
+  const handleSyncPolygonToProject = async (polygon: ParsedParcelPolygon) => {
+    if (!activeProject || isReadOnlyRole) return;
+    try {
+      await updateProject(activeProject.id, {
+        gisData: {
+          ...activeProject.gisData,
+          latitude: polygon.centroidLat,
+          longitude: polygon.centroidLng,
+          utmEasting: polygon.centroidEasting,
+          utmNorthing: polygon.centroidNorthing,
+          plotAreaSqM: polygon.areaSqM,
+          plotAreaSqFt: polygon.areaSqFt,
+          boundaryPoints: polygon.corners.map((c) => ({ x: c.localX, y: c.localY })),
+          cornerCoordinates: polygon.corners.map((c) => ({
+            label: c.label,
+            lat: c.lat,
+            lng: c.lng,
+            easting: c.easting,
+            northing: c.northing,
+          })),
+          cornerSourceFormat: polygon.sourceFormat,
+          coordinateSource: 'survey_croquis',
+          reliabilityStatus: 'SURVEY VERIFIED',
+        },
+      });
+      const verify = await verifyProjectCloudSync(activeProject.id);
+      if (verify.ok) {
+        showToast(
+          'ok',
+          isRtl
+            ? `تم اعتماد ${polygon.corners.length} زوايا حقيقية (${polygon.areaSqM.toFixed(1)} م²) وتأكيد الحفظ على خادم Google Cloud ✓`
+            : `Saved ${polygon.corners.length} real parcel corners (${polygon.areaSqM.toFixed(1)} m²) & verified on Google Cloud ✓`
+        );
+      } else if (verify.status === 'local_only' || verify.status === 'offline') {
+        showToast(
+          'warn',
+          isRtl
+            ? `تم حفظ ${polygon.corners.length} زوايا محلياً فقط — ${verify.messageAr}`
+            : `Saved ${polygon.corners.length} corners locally only — ${verify.messageEn}`,
+          6000
+        );
+      } else {
+        showToast(
+          'err',
+          isRtl
+            ? `تم حفظ ${polygon.corners.length} زوايا محلياً لكن فشل التأكيد السحابي — ${verify.messageAr}`
+            : `Saved locally, but cloud confirmation failed — ${verify.messageEn}`,
+          6500
+        );
+      }
+    } catch (err: any) {
+      const reason = err?.message || (isRtl ? 'خطأ غير متوقع' : 'Unexpected error');
+      showToast(
+        'err',
+        isRtl
+          ? `فشل حفظ زوايا القطعة: ${reason}`
+          : `Failed to save parcel corners: ${reason}`,
+        6500
+      );
+    }
+  };
+
   const handleSyncToProject = async (res: CadastralResolutionResult) => {
     if (!activeProject) {
-      setSyncToast(
-        isRtl ? 'اختر مشروعاً أولاً لمزامنة إحداثيات القطعة.' : 'Select a project first to sync coordinates.'
+      showToast(
+        'warn',
+        isRtl ? 'اختر مشروعاً أولاً لمزامنة إحداثيات القطعة.' : 'Select a project first to sync coordinates.',
+        3500
       );
-      setTimeout(() => setSyncToast(null), 3000);
       return;
     }
 
@@ -110,17 +204,38 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
           reliabilityStatus: activeProject.gisData?.reliabilityStatus,
         },
       });
-      setSyncToast(
-        isRtl
-          ? `تم ربط القطعة ${res.plotNumber} (${res.community}) بالمشروع بنجاح.`
-          : `Synced Plot ${res.plotNumber} (${res.community}) to project.`
+      const verify = await verifyProjectCloudSync(activeProject.id);
+      if (verify.ok) {
+        showToast(
+          'ok',
+          isRtl
+            ? `تم ربط القطعة ${res.plotNumber} (${res.community}) وتأكيد الحفظ على خادم Google Cloud ✓`
+            : `Synced Plot ${res.plotNumber} (${res.community}) & verified on Google Cloud ✓`
+        );
+      } else if (verify.status === 'local_only' || verify.status === 'offline') {
+        showToast(
+          'warn',
+          isRtl
+            ? `تم ربط القطعة ${res.plotNumber} محلياً فقط — ${verify.messageAr}`
+            : `Linked Plot ${res.plotNumber} locally only — ${verify.messageEn}`,
+          6000
+        );
+      } else {
+        showToast(
+          'err',
+          isRtl
+            ? `تم ربط القطعة ${res.plotNumber} محلياً لكن فشل التأكيد السحابي — ${verify.messageAr}`
+            : `Linked locally, but cloud confirmation failed — ${verify.messageEn}`,
+          6500
+        );
+      }
+    } catch (err: any) {
+      const reason = err?.message || (isRtl ? 'خطأ غير متوقع' : 'Unexpected error');
+      showToast(
+        'err',
+        isRtl ? `تعذر تحديث بيانات المشروع الآن: ${reason}` : `Could not update project GIS data: ${reason}`,
+        6500
       );
-      setTimeout(() => setSyncToast(null), 3500);
-    } catch {
-      setSyncToast(
-        isRtl ? 'تعذر تحديث بيانات المشروع الآن.' : 'Could not update project GIS data.'
-      );
-      setTimeout(() => setSyncToast(null), 3000);
     }
   };
 
@@ -259,8 +374,17 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
       </div>
 
       {syncToast && (
-        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-          {syncToast}
+        <div
+          role="status"
+          className={`rounded-xl border px-4 py-2.5 text-xs font-bold ${
+            syncToast.tone === 'ok'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : syncToast.tone === 'warn'
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+              : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {syncToast.text}
         </div>
       )}
 
@@ -334,13 +458,27 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
               <LeafletMap
                 isRtl={isRtl}
                 boundaryPoints={activeProject?.gisData?.boundaryPoints}
+                cornerPolygon={cornerPolygon}
               />
             </div>
+
+            <ParcelCornerImporter
+              isRtl={isRtl}
+              municipality={activeResolution?.municipality || selectedMunicipality}
+              community={activeResolution?.community || selectedCommunity}
+              plotNumber={activeResolution?.plotNumber || plotNumberInput}
+              activePolygon={cornerPolygon}
+              onApplyPolygon={setCornerPolygon}
+              onSyncPolygonToProject={handleSyncPolygonToProject}
+              hasActiveProject={Boolean(activeProject)}
+              readOnly={isReadOnlyRole}
+            />
 
             <DigitalTwinBIMPanel
               language={language}
               result={activeResolution}
-              projectPlotAreaSqM={activeProject?.gisData?.plotAreaSqM}
+              projectPlotAreaSqM={cornerPolygon?.areaSqM ?? activeProject?.gisData?.plotAreaSqM}
+              cornerPolygon={cornerPolygon}
               onOpen3DBim={handleOpenFullBim}
             />
           </div>
@@ -348,12 +486,26 @@ export const SharjahGisModule: React.FC<SharjahGisModuleProps> = ({
       )}
 
       {subTab === 'digital_twin' && (
-        <DigitalTwinBIMPanel
-          language={language}
-          result={activeResolution}
-          projectPlotAreaSqM={activeProject?.gisData?.plotAreaSqM}
-          onOpen3DBim={handleOpenFullBim}
-        />
+        <div className="space-y-5">
+          <ParcelCornerImporter
+            isRtl={isRtl}
+            municipality={activeResolution?.municipality || selectedMunicipality}
+            community={activeResolution?.community || selectedCommunity}
+            plotNumber={activeResolution?.plotNumber || plotNumberInput}
+            activePolygon={cornerPolygon}
+            onApplyPolygon={setCornerPolygon}
+            onSyncPolygonToProject={handleSyncPolygonToProject}
+            hasActiveProject={Boolean(activeProject)}
+            readOnly={isReadOnlyRole}
+          />
+          <DigitalTwinBIMPanel
+            language={language}
+            result={activeResolution}
+            projectPlotAreaSqM={cornerPolygon?.areaSqM ?? activeProject?.gisData?.plotAreaSqM}
+            cornerPolygon={cornerPolygon}
+            onOpen3DBim={handleOpenFullBim}
+          />
+        </div>
       )}
 
       {subTab === 'editor' && <CoordinateEditor isRtl={isRtl} />}

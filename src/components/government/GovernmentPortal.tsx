@@ -13,9 +13,18 @@ import {
   Home,
   ShieldAlert,
   MapPin,
+  ClipboardCheck,
+  FileDown,
 } from 'lucide-react';
 import { GovernmentAuthority, GovernmentTransaction } from '../../types';
 import { Button, Card, Input, Select, Textarea, Modal, StatusIndicator, EmptyState } from '../ui';
+import {
+  PermitChecklistEntry,
+  computeTransactionSla,
+  getPermitChecklistForProject,
+  togglePermitChecklistItem,
+} from '../../lib/permitChecklistStorage';
+import { exportProjectDossierPdf } from '../../lib/projectDossierPdf';
 
 export const GovernmentPortal: React.FC = () => {
   const {
@@ -42,6 +51,49 @@ export const GovernmentPortal: React.FC = () => {
   const [serviceName, setServiceName] = useState('');
   const [reviewEngineer, setReviewEngineer] = useState('');
   const [notes, setNotes] = useState('');
+  const [checklistItems, setChecklistItems] = useState<PermitChecklistEntry[]>([]);
+  const [isExportingDossier, setIsExportingDossier] = useState(false);
+  const [dossierNotice, setDossierNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  const checklistProjectId =
+    filterProjectId !== 'all'
+      ? filterProjectId
+      : selectedProject?.id || projects[0]?.id || 'GEN-PRJ';
+  const checklistProject = projects.find((p) => p.id === checklistProjectId) || null;
+
+  useEffect(() => {
+    setChecklistItems(getPermitChecklistForProject(checklistProjectId));
+  }, [checklistProjectId]);
+
+  const handleToggleChecklist = (stageKey: string) => {
+    const updated = togglePermitChecklistItem(checklistProjectId, stageKey);
+    setChecklistItems(updated);
+  };
+
+  const handleExportDossier = async () => {
+    if (!checklistProject) return;
+    setIsExportingDossier(true);
+    setDossierNotice(null);
+    const res = await exportProjectDossierPdf({
+      project: checklistProject,
+      transactions: governmentTransactions,
+      language: isRtl ? 'ar' : 'en',
+    });
+    setIsExportingDossier(false);
+    setDossierNotice(
+      res.success
+        ? {
+            tone: 'ok',
+            text: isRtl
+              ? 'تم تصدير ملف المشروع الشامل (أرض + BOQ + تراخيص) بصيغة PDF.'
+              : 'Combined Plot + BOQ + Permit PDF dossier exported.',
+          }
+        : {
+            tone: 'err',
+            text: res.error || (isRtl ? 'تعذر تصدير الملف الشامل.' : 'Failed to export dossier.'),
+          }
+    );
+  };
 
   useEffect(() => {
     if (selectedProject?.id && projects.some((p) => p.id === selectedProject.id)) {
@@ -194,33 +246,155 @@ export const GovernmentPortal: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <Card padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-[#1B263B] border border-slate-200 dark:border-[#2B3B58] text-[#B48A3E] dark:text-[#C9A24D] flex items-center justify-center shrink-0">
-              <Landmark className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">{t.govTitle}</h2>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  · {isRtl ? 'بوابة إلكترونية موحدة' : 'Unified Permitting Gateway'}
-                </span>
+      <Card padding="md" className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[#E11D48] dark:text-[#F43F5E] flex items-center justify-center shrink-0">
+                <Landmark className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.govSubtitle}</p>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">{t.govTitle}</h2>
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    · {isRtl ? 'بوابة إلكترونية موحدة' : 'Unified Permitting Gateway'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.govSubtitle}</p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <Button
-          variant="gold"
-          size="md"
-          icon={<Plus className="w-4 h-4" />}
-          onClick={() => setIsAddModalOpen(true)}
-        >
-          {t.addGovTransaction}
-        </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {checklistProject && (
+              <Button
+                variant="outline"
+                size="md"
+                icon={<FileDown className="w-4 h-4 text-[#0891B2] dark:text-[#22D3EE]" />}
+                disabled={isExportingDossier}
+                onClick={() => void handleExportDossier()}
+              >
+                {isExportingDossier
+                  ? isRtl ? 'جارٍ التوليد...' : 'Generating...'
+                  : isRtl ? 'ملف المشروع الشامل PDF' : 'Project Dossier PDF'}
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="h-9.5 px-4 rounded-lg text-xs font-bold text-white bg-gradient-to-l from-[#E11D48] to-[#F43F5E] hover:opacity-95 shadow-sm shadow-rose-500/25 transition-all inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t.addGovTransaction}</span>
+            </button>
+          </div>
+        </div>
+        {dossierNotice && (
+          <div
+            className={`text-xs px-3 py-2 rounded-lg border ${
+              dossierNotice.tone === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+            }`}
+          >
+            {dossierNotice.text}
+          </div>
+        )}
       </Card>
+
+      {/* Sharjah Permit Checklist & SLA Tracker */}
+      {(() => {
+        const completedCount = checklistItems.filter((i) => i.completed).length;
+        const pct = checklistItems.length > 0 ? Math.round((completedCount / checklistItems.length) * 100) : 0;
+        const overdueCount = filteredTransactions.filter((tx) => computeTransactionSla(tx).status === 'overdue').length;
+        const dueSoonCount = filteredTransactions.filter((tx) => computeTransactionSla(tx).status === 'due_soon').length;
+
+        return (
+          <Card padding="md" className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-[#0891B2] dark:text-[#22D3EE] flex items-center justify-center shrink-0">
+                  <ClipboardCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {isRtl ? 'قائمة تحقق تراخيص الشارقة ومتابعة الـ SLA' : 'Sharjah Permit Checklist & SLA Tracker'}
+                    {checklistProject ? ` — ${checklistProject.name}` : ''}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isRtl
+                      ? `مكتمل ${completedCount} من ${checklistItems.length} مراحل (${pct}%)`
+                      : `${completedCount} of ${checklistItems.length} stages completed (${pct}%)`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                {overdueCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-md border border-rose-500/35 bg-rose-500/10 text-[#E11D48] dark:text-[#F43F5E]">
+                    {isRtl ? `${overdueCount} معاملات متجاوزة للمدة` : `${overdueCount} overdue SLA`}
+                  </span>
+                )}
+                {dueSoonCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                    {isRtl ? `${dueSoonCount} قريبة الاستحقاق` : `${dueSoonCount} due soon`}
+                  </span>
+                )}
+                <span className="font-mono tabular-nums px-2.5 py-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 text-[#0891B2] dark:text-[#22D3EE]">
+                  {pct}%
+                </span>
+              </div>
+            </div>
+
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-[#040914] overflow-hidden border border-slate-200 dark:border-[#1E2E4A]">
+              <div
+                className="h-full bg-gradient-to-l from-[#E11D48] via-[#F43F5E] to-[#22D3EE] transition-all duration-300"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+              {checklistItems.map((stage) => (
+                <button
+                  key={stage.key}
+                  type="button"
+                  onClick={() => handleToggleChecklist(stage.key)}
+                  className={`p-3 rounded-xl border text-start transition-all cursor-pointer flex items-start gap-2.5 ${
+                    stage.completed
+                      ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/35'
+                      : 'bg-slate-50/70 dark:bg-[#040914] border-slate-200 dark:border-[#1E2E4A] hover:border-cyan-400/50'
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      stage.completed
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-300 dark:text-slate-600'
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={`text-xs font-semibold leading-snug ${
+                        stage.completed
+                          ? 'text-emerald-900 dark:text-emerald-200 line-through decoration-emerald-500/60'
+                          : 'text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      {isRtl ? stage.titleAr : stage.titleEn}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      <span>SLA: {stage.targetSlaDays}d</span>
+                      {stage.completed && stage.completedAt && (
+                        <span className="text-emerald-700 dark:text-emerald-400">{stage.completedAt}</span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </Card>
+        );
+      })()}
 
       {/* Authorities Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
@@ -336,12 +510,14 @@ export const GovernmentPortal: React.FC = () => {
                   <th className="py-3 px-4 text-start">{isRtl ? 'المشروع الإنشائي' : 'Project'}</th>
                   <th className="py-3 px-4 text-start">{t.serviceType}</th>
                   <th className="py-3 px-4 text-start">{t.reviewStatus}</th>
+                  <th className="py-3 px-4 text-start">{isRtl ? 'المدة المستهدفة SLA' : 'SLA Status'}</th>
                   <th className="py-3 px-4 text-start">{t.lastUpdate}</th>
                   <th className="py-3 px-4 text-center">{t.actions}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#1E2B44]">
                 {filteredTransactions.map((tx) => {
+                  const sla = computeTransactionSla(tx);
                   const authInfo = authoritiesList.find((a) => a.id === tx.authority);
                   const AuthIcon = authInfo?.icon || Landmark;
                   const liveProject = projects.find((p) => p.id === tx.projectId);
@@ -389,6 +565,25 @@ export const GovernmentPortal: React.FC = () => {
                             <option value="pending_inspection">{t.statusPendingInspection}</option>
                           </select>
                         </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold font-mono border whitespace-nowrap ${
+                            sla.status === 'approved'
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : sla.status === 'overdue'
+                              ? 'border-rose-500/40 bg-rose-500/10 text-[#E11D48] dark:text-[#F43F5E]'
+                              : sla.status === 'due_soon'
+                              ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                              : 'border-cyan-500/35 bg-cyan-500/10 text-[#0891B2] dark:text-[#22D3EE]'
+                          }`}
+                        >
+                          {sla.status === 'approved'
+                            ? isRtl ? 'منجز' : 'Done'
+                            : sla.status === 'overdue'
+                            ? isRtl ? `متأخر ${Math.abs(sla.remainingDays)} يوم` : `-${Math.abs(sla.remainingDays)}d`
+                            : isRtl ? `متبقي ${sla.remainingDays} / ${sla.targetDays} يوم` : `${sla.remainingDays}/${sla.targetDays}d`}
+                        </span>
                       </td>
                       <td className="py-3.5 px-4 font-mono tabular-nums text-slate-500 dark:text-slate-400 text-[11px]">
                         {tx.lastUpdateDate}

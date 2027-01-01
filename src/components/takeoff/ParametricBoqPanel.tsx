@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   FileText,
@@ -12,11 +12,22 @@ import {
   User,
   Briefcase,
   MapPin,
+  Save,
+  Trash2,
+  FolderOpen,
+  FileDown,
 } from 'lucide-react';
 import {
   extractPdfTitleBlockFast,
   PdfTitleBlockMetadata,
 } from '../../lib/pdfTitleBlockExtractor';
+import {
+  SavedBoqEstimate,
+  deleteSavedBoqEstimate,
+  exportParametricBoqToPdf,
+  getSavedBoqEstimatesForProject,
+  saveBoqEstimate,
+} from '../../lib/boqEstimatesStorage';
 
 export interface BoqOfficialHeader {
   ownerName: string;
@@ -41,6 +52,7 @@ export interface ParametricBoqRow {
 interface ParametricBoqPanelProps {
   isOpen: boolean;
   onClose: () => void;
+  projectId: string;
   officialHeader: BoqOfficialHeader;
   onChangeOfficialHeader: (next: BoqOfficialHeader) => void;
   vatPct?: number;
@@ -129,6 +141,7 @@ function computeDefaultRows(params: {
 export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
   isOpen,
   onClose,
+  projectId,
   officialHeader,
   onChangeOfficialHeader,
   vatPct = 5,
@@ -151,6 +164,12 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
     Record<string, { quantity?: number; unitRateAed?: number }>
   >({});
 
+  // Saved BOQ estimates per project
+  const [estimateTitle, setEstimateTitle] = useState<string>('');
+  const [activeEstimateId, setActiveEstimateId] = useState<string | null>(null);
+  const [savedEstimates, setSavedEstimates] = useState<SavedBoqEstimate[]>([]);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+
   // Fast PDF title-block state
   const [isReadingPdf, setIsReadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState<{
@@ -158,6 +177,12 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
     text: string;
     meta?: PdfTitleBlockMetadata;
   } | null>(null);
+
+  useEffect(() => {
+    if (isOpen && projectId) {
+      setSavedEstimates(getSavedBoqEstimatesForProject(projectId));
+    }
+  }, [isOpen, projectId]);
 
   const rows = useMemo<ParametricBoqRow[]>(() => {
     const base = computeDefaultRows({
@@ -201,6 +226,75 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
   const grandTotal = useMemo(() => round2(subtotal + vatAmount), [subtotal, vatAmount]);
 
   if (!isOpen) return null;
+
+  const handleSaveEstimate = () => {
+    const cleanTitle =
+      estimateTitle.trim() ||
+      `تقدير BOQ — ${officialHeader.plotNumber ? `قطعة ${officialHeader.plotNumber}` : new Date().toLocaleDateString('ar-AE')}`;
+    const id = activeEstimateId || `boq-${Date.now()}`;
+    const record: SavedBoqEstimate = {
+      id,
+      projectId,
+      title: cleanTitle,
+      savedAt: new Date().toISOString(),
+      officialHeader: { ...officialHeader },
+      params: {
+        builtUpAreaPerFloor,
+        floorsCount,
+        slabThicknessM,
+        foundationConcreteRatio,
+        rebarKgPerM3,
+        blockworkAreaRatio,
+        plasterSides,
+        paintCoats,
+      },
+      rows,
+      vatPct,
+      subtotal,
+      vatAmount,
+      grandTotal,
+    };
+    const nextList = saveBoqEstimate(record);
+    setSavedEstimates(nextList);
+    setActiveEstimateId(id);
+    setEstimateTitle(cleanTitle);
+    setPdfNotice({
+      type: 'success',
+      text: `تم حفظ التقدير "${cleanTitle}" داخل سجل هذا المشروع بنجاح (${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} AED).`,
+    });
+  };
+
+  const handleLoadEstimate = (est: SavedBoqEstimate) => {
+    setActiveEstimateId(est.id);
+    setEstimateTitle(est.title);
+    onChangeOfficialHeader(est.officialHeader);
+    setBuiltUpAreaPerFloor(est.params.builtUpAreaPerFloor);
+    setFloorsCount(est.params.floorsCount);
+    setSlabThicknessM(est.params.slabThicknessM);
+    setFoundationConcreteRatio(est.params.foundationConcreteRatio);
+    setRebarKgPerM3(est.params.rebarKgPerM3);
+    setBlockworkAreaRatio(est.params.blockworkAreaRatio);
+    setPlasterSides(est.params.plasterSides);
+    setPaintCoats(est.params.paintCoats);
+    const nextOverrides: Record<string, { quantity?: number; unitRateAed?: number }> = {};
+    est.rows.forEach((r) => {
+      nextOverrides[r.id] = { quantity: r.quantity, unitRateAed: r.unitRateAed };
+    });
+    setManualOverrides(nextOverrides);
+    setPdfNotice({
+      type: 'info',
+      text: `تم تحميل التقدير المحفوظ "${est.title}".`,
+    });
+  };
+
+  const handleDeleteEstimate = (estId: string) => {
+    const nextList = deleteSavedBoqEstimate(projectId, estId);
+    setSavedEstimates(nextList);
+    if (activeEstimateId === estId) {
+      setActiveEstimateId(null);
+      setEstimateTitle('');
+    }
+  };
 
   const handleFastPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -272,6 +366,25 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
     XLSX.writeFile(wb, `AlBunyan_Smart_BOQ_${safePlot}.xlsx`);
   };
 
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      await exportParametricBoqToPdf({
+        title: estimateTitle || officialHeader.projectName || 'تقدير حصر الكميات BOQ',
+        officialHeader,
+        builtUpAreaPerFloor,
+        floorsCount,
+        rows,
+        vatPct,
+        subtotal,
+        vatAmount,
+        grandTotal,
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
     <div
       dir="rtl"
@@ -289,15 +402,15 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-extrabold">
-                حاسبة BOQ الذكية + قراءة ترويسة PDF الفورية
+                حاسبة BOQ الذكية + حفظ التقديرات وتصدير Excel / PDF
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                تعمل محلياً داخل المتصفح لتجنب أخطاء مهلة الخادم (504 Gateway Time-out)
+                تعمل محلياً داخل المتصفح مع حفظ نسخ متعددة لكل مشروع
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -316,7 +429,17 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               ) : (
                 <FileText className="h-3.5 w-3.5" />
               )}
-              <span>قراءة ترويسة PDF (سريع)</span>
+              <span>قراءة ترويسة PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={isExportingPdf}
+              className="h-8.5 px-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-[#E11D48] dark:text-[#F43F5E] hover:bg-rose-500/20 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isExportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
+              <span>تصدير PDF</span>
             </button>
 
             <button
@@ -325,7 +448,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               className="h-8.5 px-3.5 rounded-lg bg-gradient-to-l from-[#E11D48] to-[#F43F5E] hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm shadow-rose-500/25 transition-all cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>تصدير Excel بالترويسة</span>
+              <span>تصدير Excel</span>
             </button>
 
             <button
@@ -368,12 +491,88 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
             </div>
           )}
 
+          {/* Save & Version Strip for Active Project */}
+          <div className="rounded-xl border border-slate-200 dark:border-[#1E2E4A] bg-slate-50/70 dark:bg-[#040914]/70 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="text"
+                value={estimateTitle}
+                onChange={(e) => setEstimateTitle(e.target.value)}
+                placeholder="اسم التقدير لحفظه في المشروع (مثال: تسعير الهيكل الأولي — النسخة 1)"
+                className="flex-1 min-w-[220px] h-9 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E4A] bg-white dark:bg-[#0A1324] text-xs focus:outline-none focus:border-[#22D3EE]"
+              />
+              <button
+                type="button"
+                onClick={handleSaveEstimate}
+                className="h-9 px-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{activeEstimateId ? 'تحديث النسخة المحفوظة' : 'حفظ التقدير للمشروع'}</span>
+              </button>
+              {activeEstimateId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveEstimateId(null);
+                    setEstimateTitle('');
+                  }}
+                  className="h-9 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E4A] text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  + نسخة جديدة
+                </button>
+              )}
+            </div>
+
+            {savedEstimates.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <FolderOpen className="h-3.5 w-3.5 text-[#22D3EE]" />
+                  <span>التقديرات المحفوظة لهذا المشروع ({savedEstimates.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {savedEstimates.map((est) => {
+                    const isSelected = activeEstimateId === est.id;
+                    return (
+                      <div
+                        key={est.id}
+                        className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                          isSelected
+                            ? 'border-[#F43F5E] bg-rose-500/10 text-[#E11D48] dark:text-[#F43F5E]'
+                            : 'border-slate-200 dark:border-[#1E2E4A] bg-white dark:bg-[#0A1324] text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleLoadEstimate(est)}
+                          className="font-bold hover:underline cursor-pointer"
+                        >
+                          {est.title}
+                        </button>
+                        <span className="font-mono text-[10px] opacity-80">
+                          {est.grandTotal.toLocaleString('en-US', { maximumFractionDigits: 0 })} AED
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEstimate(est.id)}
+                          className="text-slate-400 hover:text-[#F43F5E] cursor-pointer"
+                          title="حذف التقدير"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* 1. Official Header Card */}
           <div className="rounded-xl border border-slate-200 dark:border-[#1E2E4A] bg-slate-50/70 dark:bg-[#040914]/70 p-4">
             <div className="flex items-center justify-between gap-2 mb-3">
               <h3 className="text-xs font-extrabold text-slate-800 dark:text-white flex items-center gap-1.5">
                 <Building2 className="h-4 w-4 text-[#E11D48] dark:text-[#F43F5E]" />
-                <span>الترويسة الرسمية للمشروع (تُصدَّر تلقائياً في ملف Excel)</span>
+                <span>الترويسة الرسمية للمشروع (تُصدَّر تلقائياً في Excel و PDF)</span>
               </h3>
               <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                 {officialHeader.issueDate}
@@ -463,9 +662,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  مساحة الدور الواحد (م²)
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">مساحة الدور الواحد (م²)</span>
                 <input
                   type="number"
                   min={1}
@@ -488,9 +685,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  سماكة البلاطة (م)
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">سماكة البلاطة (م)</span>
                 <input
                   type="number"
                   step="0.01"
@@ -502,25 +697,19 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  معامل خرسانة القواعد
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">معامل خرسانة القواعد</span>
                 <input
                   type="number"
                   step="0.02"
                   min={0.1}
                   value={foundationConcreteRatio}
-                  onChange={(e) =>
-                    setFoundationConcreteRatio(Math.max(0.05, Number(e.target.value)))
-                  }
+                  onChange={(e) => setFoundationConcreteRatio(Math.max(0.05, Number(e.target.value)))}
                   className="w-full h-8.5 px-2.5 rounded-lg border border-slate-300 dark:border-[#1E2E4A] bg-slate-50 dark:bg-[#040914] font-mono tabular-nums focus:outline-none focus:border-[#22D3EE]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  كثافة الحديد (كجم/م³)
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">كثافة الحديد (كجم/م³)</span>
                 <input
                   type="number"
                   min={50}
@@ -532,9 +721,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  معامل مساحة الطابوق
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">معامل مساحة الطابوق</span>
                 <input
                   type="number"
                   step="0.05"
@@ -546,9 +733,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  أوجه البلاستر
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">أوجه البلاستر</span>
                 <select
                   value={plasterSides}
                   onChange={(e) => setPlasterSides(Number(e.target.value))}
@@ -560,9 +745,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  أوجه الأصباغ
-                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">أوجه الأصباغ</span>
                 <select
                   value={paintCoats}
                   onChange={(e) => setPaintCoats(Number(e.target.value))}
@@ -601,12 +784,8 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
                         {row.itemCode}
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-bold text-slate-900 dark:text-white">
-                          {row.labelAr}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                          {row.formulaHint}
-                        </div>
+                        <div className="font-bold text-slate-900 dark:text-white">{row.labelAr}</div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">{row.formulaHint}</div>
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono">{row.unit}</td>
                       <td className="py-2.5 px-3 text-center">
@@ -656,9 +835,7 @@ export const ParametricBoqPanel: React.FC<ParametricBoqPanelProps> = ({
           {/* Totals Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-xl border border-slate-200 dark:border-[#1E2E4A] bg-slate-50 dark:bg-[#040914] p-3.5">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                المجموع قبل الضريبة
-              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">المجموع قبل الضريبة</div>
               <div className="text-lg font-mono tabular-nums font-extrabold text-slate-900 dark:text-white mt-0.5">
                 {subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} AED
               </div>

@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { COMPANY_PROFILE } from '../../translations';
 import { OFFICIAL_BRAND_LOGO_URL } from '../common/MetallicLogo';
 import { ReportPdfService, ReportPaperSize } from '../../services/reportPdfService';
+import { exportProjectDossierPdf } from '../../lib/projectDossierPdf';
 import { Project } from '../../types';
 import {
   INTEGRATION_EVENT_TAKEOFF_UPDATED,
@@ -49,6 +50,7 @@ import {
   Trash2,
   RotateCcw,
   Lock,
+  Layers,
 } from 'lucide-react';
 
 export type { ReportTemplateType };
@@ -103,7 +105,34 @@ export const ComprehensiveReportPrinter: React.FC = () => {
   // Export & Feedback
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+  const [isExportingDossier, setIsExportingDossier] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+
+  const handleExportDossier = async () => {
+    const targetProject = currentProject || selectedProject || projects[0];
+    if (!targetProject) return;
+    setIsExportingDossier(true);
+    setFeedback(null);
+    const res = await exportProjectDossierPdf({
+      project: targetProject,
+      transactions: governmentTransactions,
+      language: reportLang,
+    });
+    setIsExportingDossier(false);
+    setFeedback(
+      res.success
+        ? {
+            text: isRtlApp
+              ? `تم تصدير الملف الشامل (الأرض + BOQ + التراخيص) للمشروع ${targetProject.code} بنجاح.`
+              : `Combined Plot + BOQ + Permit PDF dossier exported for ${targetProject.code}.`,
+            type: 'success',
+          }
+        : {
+            text: res.error || (isRtlApp ? 'تعذر توليد الملف الشامل PDF.' : 'Failed to generate dossier PDF.'),
+            type: 'error',
+          }
+    );
+  };
 
   const reportCanvasRef = useRef<HTMLDivElement>(null);
 
@@ -486,6 +515,17 @@ export const ComprehensiveReportPrinter: React.FC = () => {
             >
               {isExportingPdf ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Download className="w-4 h-4 shrink-0" />}
               <span>{isExportingPdf ? (isRtlApp ? 'جاري التوليد...' : 'Generating...') : `PDF (${paperSize})`}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportDossier()}
+              disabled={isExportingDossier || (!currentProject && projects.length === 0)}
+              className="h-9 px-3 rounded-lg text-xs font-bold text-white bg-gradient-to-l from-[#E11D48] to-[#F43F5E] hover:opacity-95 shadow-sm shadow-rose-500/25 transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              title={isRtlApp ? 'تصدير ملف PDF موحد يشمل الأرض + BOQ + التراخيص' : 'Export combined Plot + BOQ + Permit PDF dossier'}
+            >
+              {isExportingDossier ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Layers className="w-4 h-4 shrink-0" />}
+              <span>{isRtlApp ? 'ملف المشروع الشامل PDF' : 'Dossier PDF'}</span>
             </button>
 
             <button

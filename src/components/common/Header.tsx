@@ -62,6 +62,8 @@ export const Header: React.FC<HeaderProps> = ({
     pendingSyncCount,
     lastSyncTimestamp,
     flushSyncOutbox,
+    verifyProjectCloudSync,
+    isCloudAuthenticated,
   } = useApp();
 
   const isRtl = language === 'ar';
@@ -70,6 +72,57 @@ export const Header: React.FC<HeaderProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenu, setOpenMenu] = useState<'notifications' | 'profile' | null>(null);
   const [showContactModal, setShowContactModal] = useState(false);
+  const [isVerifyingSync, setIsVerifyingSync] = useState(false);
+  const [syncToast, setSyncToast] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(
+    null
+  );
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showSyncToast = (tone: 'ok' | 'warn' | 'err', text: string) => {
+    setSyncToast({ tone, text });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setSyncToast(null), 5000);
+  };
+
+  const handleVerifySyncNow = async () => {
+    if (isVerifyingSync) return;
+    setIsVerifyingSync(true);
+    try {
+      await flushSyncOutbox();
+      const res = await verifyProjectCloudSync(selectedProject?.id || projects[0]?.id);
+      if (res.ok) {
+        const ts = res.serverUpdatedAt
+          ? new Date(res.serverUpdatedAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })
+          : '';
+        showSyncToast(
+          'ok',
+          `${isRtl ? res.messageAr : res.messageEn}${ts ? ` (${ts})` : ''}`
+        );
+      } else if (res.status === 'local_only' || res.status === 'offline') {
+        showSyncToast('warn', isRtl ? res.messageAr : res.messageEn);
+      } else {
+        showSyncToast('err', isRtl ? res.messageAr : res.messageEn);
+      }
+    } catch (err: any) {
+      const reason = err?.message || (isRtl ? 'خطأ غير معروف' : 'Unknown error');
+      showSyncToast(
+        'err',
+        isRtl ? `تعذر التحقق من المزامنة السحابية: ${reason}` : `Cloud verification failed: ${reason}`
+      );
+    } finally {
+      setIsVerifyingSync(false);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -167,7 +220,11 @@ export const Header: React.FC<HeaderProps> = ({
   }, [searchQuery, projects, governmentTransactions, t]);
 
   const syncBadgeLabel =
-    syncStatus === 'syncing'
+    !isCloudAuthenticated
+      ? isRtl
+        ? 'حفظ محلي فقط'
+        : 'Local Only'
+      : syncStatus === 'syncing'
       ? isRtl
         ? 'جارِ المزامنة'
         : 'Syncing'
@@ -180,11 +237,13 @@ export const Header: React.FC<HeaderProps> = ({
         ? 'تنبيه مزامنة'
         : 'Sync Alert'
       : isRtl
-      ? 'سحابة متزامنة'
-      : 'Synced';
+      ? 'سحابة متزامنة ✓'
+      : 'Cloud Synced ✓';
 
   const syncBadgeTone =
-    syncStatus === 'error'
+    !isCloudAuthenticated
+      ? 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/12 dark:text-amber-300'
+      : syncStatus === 'error'
       ? 'border-rose-300/80 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/12 dark:text-rose-300'
       : syncStatus === 'offline'
       ? 'border-rose-300/80 bg-rose-50 text-rose-700 dark:border-[#F43F5E]/40 dark:bg-[#F43F5E]/12 dark:text-[#FDA4AF]'
@@ -262,27 +321,30 @@ export const Header: React.FC<HeaderProps> = ({
             title={`${syncBadgeLabel} · ${t.lastSyncTime}: ${lastSyncFormatted}`}
             className={`h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap ${syncBadgeTone}`}
           >
-            {syncStatus === 'syncing' ? (
+            {syncStatus === 'syncing' || isVerifyingSync ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : syncStatus === 'offline' || syncStatus === 'error' ? (
+            ) : !isCloudAuthenticated || syncStatus === 'offline' || syncStatus === 'error' ? (
               <CloudOff className="w-3.5 h-3.5 shrink-0" />
             ) : (
               <Cloud className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="hidden xl:inline">{syncBadgeLabel}</span>
-            <span className="hidden 2xl:inline font-mono text-[10px] opacity-80 tabular-nums">
-              {lastSyncFormatted}
-            </span>
+            {isCloudAuthenticated && (
+              <span className="hidden 2xl:inline font-mono text-[10px] opacity-80 tabular-nums">
+                {lastSyncFormatted}
+              </span>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={() => flushSyncOutbox()}
-            title={isRtl ? 'مزامنة الآن' : 'Sync Now'}
-            aria-label={isRtl ? 'مزامنة الآن' : 'Sync Now'}
-            className="h-9 w-9 rounded-xl border border-slate-200 dark:border-[#1E2E4A] bg-white hover:bg-slate-50 dark:bg-[#0A1324] dark:hover:bg-[#101C33] hover:border-[#22D3EE]/60 text-slate-600 dark:text-[#22D3EE] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            disabled={isVerifyingSync}
+            onClick={() => void handleVerifySyncNow()}
+            title={isRtl ? 'التحقق من المزامنة السحابية الآن' : 'Verify Cloud Sync Now'}
+            aria-label={isRtl ? 'التحقق من المزامنة السحابية الآن' : 'Verify Cloud Sync Now'}
+            className="h-9 w-9 rounded-xl border border-slate-200 dark:border-[#1E2E4A] bg-white hover:bg-slate-50 dark:bg-[#0A1324] dark:hover:bg-[#101C33] hover:border-[#22D3EE]/60 text-slate-600 dark:text-[#22D3EE] flex items-center justify-center transition-colors disabled:opacity-60 cursor-pointer shrink-0"
           >
-            <RefreshCw className={`w-4 h-4 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${syncStatus === 'syncing' || isVerifyingSync ? 'animate-spin' : ''}`} />
           </button>
 
           <button
@@ -299,6 +361,27 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Zone 3: Notifications + PWA + Language + Theme + Profile */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0" ref={menuContainerRef}>
+        {syncToast && (
+          <div
+            role="status"
+            className={`fixed top-[72px] ${isRtl ? 'left-4' : 'right-4'} z-50 max-w-sm rounded-xl border px-3.5 py-2.5 text-xs font-bold shadow-xl backdrop-blur-md flex items-center gap-2 ${
+              syncToast.tone === 'ok'
+                ? 'border-emerald-500/40 bg-emerald-50/95 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-200'
+                : syncToast.tone === 'warn'
+                ? 'border-amber-500/45 bg-amber-50/95 text-amber-800 dark:bg-amber-950/90 dark:text-amber-200'
+                : 'border-rose-500/45 bg-rose-50/95 text-rose-800 dark:bg-rose-950/90 dark:text-rose-200'
+            }`}
+          >
+            {syncToast.tone === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            ) : syncToast.tone === 'warn' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+            ) : (
+              <CloudOff className="w-4 h-4 shrink-0 text-rose-500" />
+            )}
+            <span>{syncToast.text}</span>
+          </div>
+        )}
         {/* Mobile compact sync & backup icon trigger */}
         <button
           type="button"

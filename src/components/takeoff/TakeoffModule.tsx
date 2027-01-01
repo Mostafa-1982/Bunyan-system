@@ -853,6 +853,7 @@ export const TakeoffModule: React.FC = () => {
       <ParametricBoqPanel
         isOpen={isParametricBoqOpen}
         onClose={() => setIsParametricBoqOpen(false)}
+        projectId={activeProjectId}
         officialHeader={officialHeader}
         onChangeOfficialHeader={setOfficialHeader}
         vatPct={vatPct}

@@ -91,6 +91,14 @@ export interface GisPlotData {
     sideRight: number;
   };
   boundaryPoints?: { x: number; y: number }[]; // Relative polygon points for SVG/GIS canvas
+  cornerCoordinates?: {
+    label: string;
+    lat: number;
+    lng: number;
+    easting: number;
+    northing: number;
+  }[];
+  cornerSourceFormat?: 'geojson' | 'kml' | 'csv' | 'manual';
   coordinateSource?: GisCoordinateSource;
   reliabilityStatus?: GisReliabilityStatus;
   utmEasting?: number;

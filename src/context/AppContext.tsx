@@ -20,6 +20,7 @@ import {
   updateDoc,
   onSnapshot,
   getDocs,
+  getDocFromServer,
   query,
   where,
   writeBatch
@@ -116,6 +117,14 @@ interface AppContextType {
   pendingSyncCount: number;
   lastSyncTimestamp: Date;
   flushSyncOutbox: () => Promise<number>;
+  verifyProjectCloudSync: (projectId?: string) => Promise<{
+    ok: boolean;
+    status: 'verified' | 'local_only' | 'offline' | 'error';
+    messageAr: string;
+    messageEn: string;
+    verifiedAt?: string;
+    serverUpdatedAt?: string;
+  }>;
   
   // Project Actions (Firestore Native)
   addProject: (projectData: Partial<Project>) => Promise<Project>;
@@ -430,7 +439,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }
 
   const commitMutationsInChunks = async (
-    ops: Array<{ type: 'set' | 'delete'; collectionName: string; docId: string; payload?: Record<string, any> }>,
+    ops: Array<{ type: 'set' | 'update' | 'delete'; collectionName: string; docId: string; payload?: Record<string, any> }>,
     chunkSize = 450
   ) => {
     const uid = auth.currentUser?.uid;
@@ -441,20 +450,116 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const ref = doc(db, op.collectionName, op.docId);
         if (op.type === 'delete') {
           batch.delete(ref);
+        } else if (op.type === 'update' && op.payload) {
+          const updatePayload =
+            op.collectionName === 'projects'
+              ? sanitizeProjectUpdateForFirestore(op.payload as Record<string, unknown>)
+              : stripUndefinedDeep(omitImmutableKeys(op.payload as Record<string, unknown>));
+          batch.update(ref, updatePayload);
         } else if (op.payload) {
-          const stamped = uid ? { ...op.payload, ownerUid: op.payload.ownerUid || uid } : op.payload;
-          batch.set(ref, stamped);
+          const payload =
+            op.collectionName === 'projects'
+              ? sanitizeProjectForFirestore(op.payload as Record<string, unknown>, uid || '')
+              : stripUndefinedDeep(uid ? { ...op.payload, ownerUid: op.payload.ownerUid || uid } : op.payload);
+          batch.set(ref, payload);
         }
       }
       await batch.commit();
     }
   };
 
+  const FIRESTORE_PROJECT_ALLOWED_KEYS = new Set<string>([
+    'id', 'ownerUid', 'code', 'name', 'nameEn', 'category', 'projectType',
+    'status', 'ownerName', 'ownerPhone', 'ownerEmail', 'ownerNationalId',
+    'consultantOffice', 'consultantEngineer', 'consultantPhone',
+    'consultantEmail', 'consultantLicenseNo', 'contractorBranch',
+    'residentEngineer', 'permitNumber', 'municipalityProjectNumber', 'permitDate', 'permitExpiryDate',
+    'licensingAuthority', 'gisData', 'approvedBudget', 'invoicedAmount',
+    'paidAmount', 'retentionPercentage', 'actualProgress', 'plannedProgress',
+    'startDate', 'expectedCompletionDate', 'phases', 'paymentMilestones',
+    'documents', 'createdAt', 'updatedAt',
+  ]);
+
+  const FIRESTORE_PROJECT_IMMUTABLE_KEYS = new Set<string>(['id', 'ownerUid', 'createdAt']);
+
+  const stripUndefinedDeep = <T,>(value: T): T => {
+    if (Array.isArray(value)) {
+      return value
+        .filter((item) => {
+          if (item === undefined) return false;
+          if (typeof item === 'number' && !Number.isFinite(item)) return false;
+          return true;
+        })
+        .map((item) => stripUndefinedDeep(item)) as unknown as T;
+    }
+    if (value && typeof value === 'object' && !(value instanceof Date)) {
+      const clean: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (v === undefined) continue;
+        if (typeof v === 'number' && !Number.isFinite(v)) continue;
+        clean[k] = stripUndefinedDeep(v);
+      }
+      return clean as T;
+    }
+    return value;
+  };
+
+  const omitImmutableKeys = (raw: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (FIRESTORE_PROJECT_IMMUTABLE_KEYS.has(k)) continue;
+      if (v === undefined) continue;
+      if (typeof v === 'number' && !Number.isFinite(v)) continue;
+      out[k] = v;
+    }
+    return out;
+  };
+
+  const sanitizeProjectForFirestore = (
+    raw: Record<string, unknown>,
+    creatorOwnerUid: string
+  ): Record<string, unknown> => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v === undefined) continue;
+      if (typeof v === 'number' && !Number.isFinite(v)) continue;
+      if (!FIRESTORE_PROJECT_ALLOWED_KEYS.has(k)) continue;
+      clean[k] = stripUndefinedDeep(v);
+    }
+    // ownerUid is strictly set only on initial creation
+    clean.ownerUid =
+      (typeof raw.ownerUid === 'string' && raw.ownerUid.trim()) || creatorOwnerUid;
+    return clean;
+  };
+
+  const sanitizeProjectUpdateForFirestore = (
+    raw: Record<string, unknown>
+  ): Record<string, unknown> => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v === undefined) continue;
+      if (typeof v === 'number' && !Number.isFinite(v)) continue;
+      if (!FIRESTORE_PROJECT_ALLOWED_KEYS.has(k)) continue;
+      if (FIRESTORE_PROJECT_IMMUTABLE_KEYS.has(k)) continue;
+      clean[k] = stripUndefinedDeep(v);
+    }
+    return clean;
+  };
+
+  const isDocNotFoundError = (err: unknown): boolean => {
+    const code = (err as { code?: string })?.code;
+    return code === 'not-found' || code === 'firestore/not-found';
+  };
+
   const flushSyncOutbox = async (): Promise<number> => {
     const outbox = readSyncOutbox();
     if (outbox.length === 0) {
       setPendingSyncCount(0);
-      if (!isNetworkOffline()) setSyncStatus('synced');
+      if (!isNetworkOffline() && isCloudUserVerified(auth.currentUser)) {
+        setSyncStatus('synced');
+      } else {
+        setSyncStatus('offline');
+      }
       return 0;
     }
     if (!canSyncCloudNow()) {
@@ -470,9 +575,44 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       try {
         const ref = doc(db, item.collection, item.docId);
         if (item.op === 'set' && item.payload) {
-          await setDoc(ref, { ...item.payload, ownerUid: item.payload.ownerUid || uid });
+          const payload =
+            item.collection === 'projects'
+              ? sanitizeProjectForFirestore(item.payload as Record<string, unknown>, uid)
+              : stripUndefinedDeep({ ...item.payload, ownerUid: item.payload.ownerUid || uid });
+          await setDoc(ref, payload);
         } else if (item.op === 'update' && item.payload) {
-          await setDoc(ref, { ...item.payload, ownerUid: item.payload.ownerUid || uid }, { merge: true });
+          if (item.collection === 'projects') {
+            const updatePayload = sanitizeProjectUpdateForFirestore(
+              item.payload as Record<string, unknown>
+            );
+            try {
+              await updateDoc(ref, updatePayload);
+            } catch (updErr) {
+              if (isDocNotFoundError(updErr)) {
+                const existingLocal = projectsRef.current.find((p) => p.id === item.docId);
+                const createPayload = sanitizeProjectForFirestore(
+                  { ...(existingLocal || {}), ...(item.payload as Record<string, unknown>) },
+                  uid
+                );
+                await setDoc(ref, createPayload);
+              } else {
+                throw updErr;
+              }
+            }
+          } else {
+            const updatePayload = stripUndefinedDeep(
+              omitImmutableKeys(item.payload as Record<string, unknown>)
+            );
+            try {
+              await updateDoc(ref, updatePayload);
+            } catch (updErr) {
+              if (isDocNotFoundError(updErr)) {
+                await setDoc(ref, stripUndefinedDeep({ ...item.payload, ownerUid: uid }));
+              } else {
+                throw updErr;
+              }
+            }
+          }
         } else if (item.op === 'delete') {
           await deleteDoc(ref);
         }
@@ -492,6 +632,120 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setSyncStatus(!canSyncCloudNow() ? 'offline' : 'error');
     }
     return succeededKeys.length;
+  };
+
+  const verifyProjectCloudSync = async (projectId?: string) => {
+    if (!isCloudUserVerified(auth.currentUser)) {
+      setSyncStatus('offline');
+      return {
+        ok: false,
+        status: 'local_only' as const,
+        messageAr:
+          'حفظ محلي فقط — يرجى تسجيل الدخول بحساب Google الموثق لتفعيل وتأكيد المزامنة السحابية.',
+        messageEn:
+          'Local Only — sign in with a verified Google account to confirm cloud sync.',
+      };
+    }
+
+    if (isNetworkOffline()) {
+      setSyncStatus('offline');
+      return {
+        ok: false,
+        status: 'offline' as const,
+        messageAr: 'لا يوجد اتصال بالإنترنت — التعديلات محفوظة في قائمة الانتظار لإعادة المزامنة تلقائياً.',
+        messageEn: 'Offline — changes are safely queued for automatic cloud sync.',
+      };
+    }
+
+    const target =
+      (projectId ? projectsRef.current.find((p) => p.id === projectId) : null) ||
+      selectedProject ||
+      projectsRef.current[0] ||
+      null;
+
+    if (!target) {
+      return {
+        ok: false,
+        status: 'error' as const,
+        messageAr: 'لم يتم العثور على مشروع للتحقق من مزامنته سحابياً.',
+        messageEn: 'No project selected for cloud sync verification.',
+      };
+    }
+
+    setSyncStatus('syncing');
+    try {
+      await flushSyncOutbox();
+      const uid = auth.currentUser!.uid;
+      const expectedUpdatedAt = target.updatedAt || new Date().toISOString();
+      const docRef = doc(db, 'projects', target.id);
+
+      // 1. Check live server state first (never rely on local cache)
+      const existingServerSnap = await getDocFromServer(docRef);
+      if (existingServerSnap.exists()) {
+        // Update without ever touching ownerUid / id / createdAt
+        const updatePayload = sanitizeProjectUpdateForFirestore({
+          ...target,
+          updatedAt: expectedUpdatedAt,
+        } as unknown as Record<string, unknown>);
+        await updateDoc(docRef, updatePayload);
+      } else {
+        // Document does not exist on server yet: create with ownerUid = authenticated user
+        const createPayload = sanitizeProjectForFirestore(
+          { ...target, updatedAt: expectedUpdatedAt } as unknown as Record<string, unknown>,
+          uid
+        );
+        await setDoc(docRef, createPayload);
+      }
+
+      // 2. Authoritative read-back directly from Google Cloud Firestore server (not cache)
+      const serverSnap = await getDocFromServer(docRef);
+      if (!serverSnap.exists()) {
+        setSyncStatus('error');
+        return {
+          ok: false,
+          status: 'error' as const,
+          messageAr: 'تعذر تأكيد وجود سجل المشروع على خادم السحابة بعد الحفظ.',
+          messageEn: 'Could not confirm project document on cloud server after write.',
+        };
+      }
+
+      const serverData = serverSnap.data() as Record<string, unknown>;
+      const serverUpdatedAt =
+        typeof serverData.updatedAt === 'string' ? serverData.updatedAt : '';
+
+      if (!serverUpdatedAt || serverUpdatedAt !== expectedUpdatedAt) {
+        setSyncStatus('error');
+        return {
+          ok: false,
+          status: 'error' as const,
+          serverUpdatedAt: serverUpdatedAt || undefined,
+          messageAr: `تنبيه: الطابع الزمني على الخادم (${serverUpdatedAt || 'غير متوفر'}) لا يطابق آخر حفظ محلي.`,
+          messageEn: `Server timestamp mismatch (${serverUpdatedAt || 'missing'}) vs local write.`,
+        };
+      }
+
+      const verifiedAt = new Date().toISOString();
+      setSyncStatus(readSyncOutbox().length > 0 ? 'offline' : 'synced');
+      setLastSyncTimestamp(new Date(serverUpdatedAt));
+
+      return {
+        ok: true,
+        status: 'verified' as const,
+        verifiedAt,
+        serverUpdatedAt,
+        messageAr: `تم تأكيد مزامنة المشروع (${target.code}) من خادم Google Cloud مباشرة.`,
+        messageEn: `Cloud sync verified directly from Google Cloud server for (${target.code}).`,
+      };
+    } catch (err: any) {
+      setSyncStatus(isConnectivityError(err) ? 'offline' : 'error');
+      const reason = err?.message || 'Unknown error';
+      return {
+        ok: false,
+        status: isConnectivityError(err) ? ('offline' as const) : ('error' as const),
+        messageAr: `تعذر تأكيد المزامنة السحابية: ${reason}`,
+        messageEn: `Cloud sync verification failed: ${reason}`,
+      };
+    }
   };
 
   useEffect(() => {
@@ -608,7 +862,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     localStorage.setItem('bunyan_projects_version', WAHA_AL_MADAM_PROJECTS_VERSION);
 
     if (!firebaseUser || !firebaseUser.emailVerified) {
-      setSyncStatus(isNetworkOffline() || readSyncOutbox().length > 0 ? 'offline' : 'synced');
+      setSyncStatus('offline');
       return;
     }
 
@@ -643,10 +897,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               try {
                 await commitMutationsInChunks(
                   changedProjects.map(prj => ({
-                    type: 'set',
+                    type: 'update',
                     collectionName: 'projects',
                     docId: prj.id,
-                    payload: { ...prj, ownerUid: (prj as Project & { ownerUid?: string }).ownerUid || uid } as Project,
+                    payload: prj as Project,
                   }))
                 );
                 localStorage.setItem(firestoreMigrationFlagKey, WAHA_AL_MADAM_PROJECTS_VERSION);
@@ -910,7 +1164,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     try {
-      await setDoc(doc(db, 'projects', projectId), { ...newProject, ownerUid: auth.currentUser!.uid });
+      const sanitized = sanitizeProjectForFirestore(
+        newProject as unknown as Record<string, unknown>,
+        auth.currentUser!.uid
+      );
+      await setDoc(doc(db, 'projects', projectId), sanitized);
       setSyncStatus(readSyncOutbox().length > 0 ? 'offline' : 'synced');
       setLastSyncTimestamp(new Date());
       return newProject;
@@ -991,7 +1249,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       const uid = auth.currentUser!.uid;
       const docRef = doc(db, 'projects', id);
-      await setDoc(docRef, { ...payload, ownerUid: uid }, { merge: true });
+      // Deep-clean update payload and NEVER write ownerUid / id / createdAt on update
+      const updatePayload = sanitizeProjectUpdateForFirestore(
+        payload as unknown as Record<string, unknown>
+      );
+      try {
+        await updateDoc(docRef, updatePayload);
+      } catch (updErr) {
+        if (isDocNotFoundError(updErr)) {
+          const existingLocal = projectsRef.current.find((p) => p.id === id);
+          const createPayload = sanitizeProjectForFirestore(
+            { ...(existingLocal || {}), ...payload } as unknown as Record<string, unknown>,
+            uid
+          );
+          await setDoc(docRef, createPayload);
+        } else {
+          throw updErr;
+        }
+      }
       for (const tx of changedTransactions) {
         await updateDoc(doc(db, 'government_transactions', tx.id), {
           projectName: tx.projectName,
@@ -1910,6 +2185,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         pendingSyncCount,
         lastSyncTimestamp,
         flushSyncOutbox,
+        verifyProjectCloudSync,
         addProject,
         updateProject,
         deleteProject,

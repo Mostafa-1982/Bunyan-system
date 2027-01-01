@@ -7,15 +7,26 @@ import {
   AlertTriangle,
   Sliders,
   FileCheck,
+  FileText,
+  Layers,
 } from 'lucide-react';
 import { analyzeDrawingFile, recalibrateBimModel, FileParseResult } from './drawingAnalyzer';
 import { BimElement, DrawingAnalysisReport } from './types';
 import type { Project, ProjectDocument } from '../../types';
 import { extractIdbDocId, loadDocumentBytes } from '../../lib/documentStorage';
+import { ensurePdfWorker } from '../../lib/pdfWorkerConfig';
 import { getModelVerificationBadgeStyle } from './BimAuditModal';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+
+interface PdfPagePreview {
+  pageNumber: number;
+  dataUrl: string;
+  widthMm: number;
+  heightMm: number;
+  aspectRatio: number;
+}
 
 interface BimImportModalProps {
   isOpen: boolean;
@@ -40,6 +51,12 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
   const [calWidth, setCalWidth] = useState<string>('12');
   const [calFloors, setCalFloors] = useState<string>('1');
   const [calHeight, setCalHeight] = useState<string>('3.5');
+
+  // Multi-page PDF sheet selector state
+  const [pdfTotalPages, setPdfTotalPages] = useState<number>(0);
+  const [pdfPages, setPdfPages] = useState<PdfPagePreview[]>([]);
+  const [selectedPdfPage, setSelectedPdfPage] = useState<number>(1);
+  const [isRenderingPdfPages, setIsRenderingPdfPages] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -76,7 +93,61 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
 
   const handleClose = () => {
     setPendingParseResult(null);
+    setPdfPages([]);
+    setPdfTotalPages(0);
+    setSelectedPdfPage(1);
     onClose();
+  };
+
+  const renderPdfSheetPreviews = async (file: File) => {
+    setIsRenderingPdfPages(true);
+    setPdfPages([]);
+    setPdfTotalPages(0);
+    setSelectedPdfPage(1);
+    try {
+      const pdfjs = await ensurePdfWorker();
+      const buffer = await file.arrayBuffer();
+      const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+      const pdfDoc = await loadingTask.promise;
+      const total = pdfDoc.numPages || 1;
+      setPdfTotalPages(total);
+      const limit = Math.min(total, 8);
+      const previews: PdfPagePreview[] = [];
+
+      for (let pageNum = 1; pageNum <= limit; pageNum++) {
+        const page = await pdfDoc.getPage(pageNum);
+        const baseViewport = page.getViewport({ scale: 1 });
+        // PDF points are 1/72 inch => 25.4 / 72 mm
+        const ptToMm = 25.4 / 72;
+        const widthMm = Math.round(baseViewport.width * ptToMm);
+        const heightMm = Math.round(baseViewport.height * ptToMm);
+        const maxSide = 720;
+        const scale = Math.min(1.3, maxSide / Math.max(baseViewport.width, baseViewport.height, 1));
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+          previews.push({
+            pageNumber: pageNum,
+            dataUrl: canvas.toDataURL('image/jpeg', 0.82),
+            widthMm,
+            heightMm,
+            aspectRatio: baseViewport.width / Math.max(1, baseViewport.height),
+          });
+        }
+      }
+      setPdfPages(previews);
+      await loadingTask.destroy();
+    } catch (err) {
+      console.warn('PDF sheet preview skipped:', err);
+    } finally {
+      setIsRenderingPdfPages(false);
+    }
   };
 
   const applyParsedResult = (result: FileParseResult) => {
@@ -108,10 +179,17 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
 
     setIsProcessing(true);
     setPendingParseResult(null);
+    setPdfPages([]);
+    setPdfTotalPages(0);
+    setSelectedPdfPage(1);
     setStatusMessage(`جاري قراءة واستخراج البيانات الهندسية الفعلية من ${file.name}...`);
 
     try {
-      const result = await analyzeDrawingFile(file);
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+      const [result] = await Promise.all([
+        analyzeDrawingFile(file),
+        isPdf ? renderPdfSheetPreviews(file) : Promise.resolve(),
+      ]);
       applyParsedResult(result);
     } catch (err) {
       console.error(err);
@@ -156,7 +234,11 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
         return;
       }
 
-      const result = await analyzeDrawingFile(fileForAnalysis);
+      const isPdf = fileForAnalysis.name.toLowerCase().endsWith('.pdf') || fileForAnalysis.type === 'application/pdf';
+      const [result] = await Promise.all([
+        analyzeDrawingFile(fileForAnalysis),
+        isPdf ? renderPdfSheetPreviews(fileForAnalysis) : Promise.resolve(),
+      ]);
       applyParsedResult(result);
     } catch (err) {
       console.error(err);
@@ -171,6 +253,7 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
     const widthM = Math.max(3, parseFloat(calWidth) || 12);
     const floorCount = Math.max(1, Math.min(20, Math.round(parseFloat(calFloors) || 1)));
     const storeyHeightM = Math.max(2.6, Math.min(8, parseFloat(calHeight) || 3.5));
+    const activePdfPreview = pdfPages.find((p) => p.pageNumber === selectedPdfPage);
 
     const recalibrated = recalibrateBimModel({
       fileName: pendingParseResult.fileName,
@@ -183,11 +266,15 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
       projectId: project?.id,
       projectName: project?.name,
       existingElements: pendingParseResult.generatedElements,
-      imagePreviewDataUrl: pendingParseResult.report.calibration?.imagePreviewDataUrl,
-      imageAspectRatio: pendingParseResult.report.calibration?.imageAspectRatio,
+      imagePreviewDataUrl:
+        activePdfPreview?.dataUrl || pendingParseResult.report.calibration?.imagePreviewDataUrl,
+      imageAspectRatio:
+        activePdfPreview?.aspectRatio || pendingParseResult.report.calibration?.imageAspectRatio,
     });
 
     setPendingParseResult(null);
+    setPdfPages([]);
+    setPdfTotalPages(0);
     onImportComplete(recalibrated.elements, recalibrated.report);
     onClose();
   };
@@ -298,7 +385,77 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
             ))}
           </ul>
 
-          {pendingParseResult.report.calibration?.imagePreviewDataUrl && (
+          {/* Multi-Page PDF Sheet Selector */}
+          {(isRenderingPdfPages || pdfPages.length > 0) && (
+            <div className="p-3 rounded-lg bg-white dark:bg-[#0A1324] border border-cyan-300/60 dark:border-cyan-500/30 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#22D3EE]" />
+                  <span>
+                    اختر لوحة PDF المرجعية للمعايرة والعرض الجانبي في الـ 3D
+                    {pdfTotalPages > 0 ? ` (${pdfTotalPages} صفحة)` : ''}
+                  </span>
+                </span>
+                {pdfPages.find((p) => p.pageNumber === selectedPdfPage) && (
+                  <span className="font-mono text-[10px] text-[#0891B2] dark:text-[#22D3EE]">
+                    {pdfPages.find((p) => p.pageNumber === selectedPdfPage)?.widthMm}×
+                    {pdfPages.find((p) => p.pageNumber === selectedPdfPage)?.heightMm} mm
+                  </span>
+                )}
+              </div>
+
+              {isRenderingPdfPages ? (
+                <div className="py-3 flex items-center justify-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#22D3EE]" />
+                  <span>جاري توليد معاينات صفحات PDF...</span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {pdfPages.map((pg) => {
+                      const active = pg.pageNumber === selectedPdfPage;
+                      return (
+                        <button
+                          key={pg.pageNumber}
+                          type="button"
+                          onClick={() => setSelectedPdfPage(pg.pageNumber)}
+                          className={`shrink-0 w-24 rounded-lg border p-1 transition-all cursor-pointer ${
+                            active
+                              ? 'border-[#F43F5E] ring-2 ring-[#F43F5E]/30 bg-rose-50/40 dark:bg-rose-500/10'
+                              : 'border-slate-200 dark:border-[#1E2E4A] hover:border-cyan-400/60 bg-slate-50 dark:bg-[#040914]'
+                          }`}
+                        >
+                          <img
+                            src={pg.dataUrl}
+                            alt={`Page ${pg.pageNumber}`}
+                            className="w-full h-14 object-contain bg-white rounded"
+                          />
+                          <div className="mt-1 flex items-center justify-between text-[10px] font-mono">
+                            <span className={active ? 'font-bold text-[#E11D48] dark:text-[#F43F5E]' : 'text-slate-600 dark:text-slate-300'}>
+                              P{pg.pageNumber}
+                            </span>
+                            {active && <CheckCircle2 className="w-3 h-3 text-[#F43F5E]" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {pdfPages.find((p) => p.pageNumber === selectedPdfPage) && (
+                    <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-[#1E2E4A] bg-white max-h-48 flex items-center justify-center">
+                      <img
+                        src={pdfPages.find((p) => p.pageNumber === selectedPdfPage)!.dataUrl}
+                        alt={`Selected Sheet P${selectedPdfPage}`}
+                        className="max-h-48 object-contain"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {pdfPages.length === 0 && pendingParseResult.report.calibration?.imagePreviewDataUrl && (
             <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-[#223049] bg-white dark:bg-[#0B1220] max-h-40 flex items-center justify-center">
               <img
                 src={pendingParseResult.report.calibration.imagePreviewDataUrl}
@@ -311,7 +468,7 @@ export const BimImportModal: React.FC<BimImportModalProps> = ({
 
           <div className="p-3 rounded-lg bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-[#223049] space-y-2.5">
             <div className="flex items-center gap-1.5 text-slate-900 dark:text-white font-bold text-xs">
-              <Sliders className="w-3.5 h-3.5 text-[#B48A3E] dark:text-[#C9A24D]" />
+              <FileText className="w-3.5 h-3.5 text-[#E11D48] dark:text-[#F43F5E]" />
               <span>معايرة المقياس وعدد الأدوار لتوليد النموذج المطابق</span>
             </div>
 

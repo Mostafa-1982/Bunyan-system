@@ -19,6 +19,7 @@ import {
   PanelLeftOpen,
   X,
   RefreshCw,
+  CloudOff,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -59,10 +60,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     syncStatus,
     pendingSyncCount,
     flushSyncOutbox,
+    currentUser,
+    isCloudAuthenticated,
   } = useApp();
 
   const isRtl = language === 'ar';
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const userRole = currentUser?.role || 'admin';
+  const roleLabel =
+    userRole === 'admin'
+      ? isRtl ? 'مدير النظام' : 'Admin'
+      : userRole === 'engineer'
+      ? isRtl ? 'مهندس' : 'Engineer'
+      : isRtl ? 'محاسب' : 'Accountant';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -74,7 +84,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const totalDocuments = projects.reduce((acc, p) => acc + (p.documents?.length || 0), 0);
 
-  const navGroups: NavGroupConfig[] = [
+  const roleHiddenTabs: Record<string, ActiveModuleTab[]> = {
+    admin: [],
+    engineer: ['financials'],
+    accountant: ['bim3d', 'government'],
+  };
+  const hiddenSet = new Set(roleHiddenTabs[userRole] || []);
+
+  const allNavGroups: NavGroupConfig[] = [
     {
       id: 'executive',
       label: t.navGroupExecutive,
@@ -119,6 +136,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
   ];
+
+  const navGroups: NavGroupConfig[] = allNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !hiddenSet.has(item.id)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const handleSelectTab = (tab: ActiveModuleTab) => {
     setActiveTab(tab);
@@ -241,25 +265,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {/* Bottom Utility: Sync & Backup */}
+        {/* Bottom Utility: Role Badge, Sync & Backup */}
         <div className="p-3 border-t border-slate-200 dark:border-[#1E2B45] space-y-1.5 shrink-0">
+          {!isCollapsed && currentUser && (
+            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0A1324] border border-slate-200 dark:border-[#1E2E4A] text-[11px]">
+              <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
+                {currentUser.name}
+              </span>
+              <span
+                className={`shrink-0 ms-2 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                  userRole === 'admin'
+                    ? 'border-rose-500/35 bg-rose-500/10 text-[#E11D48] dark:text-[#F43F5E]'
+                    : userRole === 'engineer'
+                    ? 'border-cyan-500/35 bg-cyan-500/10 text-[#0891B2] dark:text-[#22D3EE]'
+                    : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {roleLabel}
+              </span>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
-              if (syncStatus === 'offline' || syncStatus === 'error' || pendingSyncCount > 0) {
+              if (!isCloudAuthenticated) {
+                onOpenBackupModal();
+              } else if (syncStatus === 'offline' || syncStatus === 'error' || pendingSyncCount > 0) {
                 flushSyncOutbox();
               } else {
                 onOpenBackupModal();
               }
             }}
-            title={isCollapsed ? t.backupRestore : undefined}
+            title={
+              isCollapsed
+                ? !isCloudAuthenticated
+                  ? isRtl
+                    ? 'حفظ محلي فقط'
+                    : 'Local Only'
+                  : t.backupRestore
+                : undefined
+            }
             className={`w-full flex items-center ${
               isCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'
-            } py-2 rounded-lg text-xs font-medium bg-slate-50 hover:bg-slate-100 dark:bg-[#131D31] dark:hover:bg-[#1B263B] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#223049] transition-colors cursor-pointer`}
+            } py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
+              !isCloudAuthenticated
+                ? 'bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-500/10 dark:hover:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300/80 dark:border-amber-500/40'
+                : 'bg-slate-50 hover:bg-slate-100 dark:bg-[#131D31] dark:hover:bg-[#1B263B] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#223049]'
+            }`}
           >
             <span className="flex items-center gap-2 min-w-0">
               {syncStatus === 'syncing' ? (
                 <RefreshCw className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 animate-spin shrink-0" />
+              ) : !isCloudAuthenticated ? (
+                <CloudOff className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               ) : (
                 <DatabaseBackup
                   className={`w-3.5 h-3.5 shrink-0 ${
@@ -271,10 +329,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               {!isCollapsed && (
                 <span className="truncate">
-                  {syncStatus === 'offline'
+                  {!isCloudAuthenticated
+                    ? isRtl
+                      ? 'حفظ محلي فقط'
+                      : 'Local Only'
+                    : syncStatus === 'offline'
                     ? isRtl
                       ? `معلق (${pendingSyncCount})`
                       : `Queued (${pendingSyncCount})`
+                    : syncStatus === 'error'
+                    ? isRtl
+                      ? 'تنبيه مزامنة'
+                      : 'Sync Alert'
                     : t.backupRestore}
                 </span>
               )}
